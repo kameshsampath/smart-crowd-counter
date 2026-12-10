@@ -38,30 +38,20 @@ AWS_DEFAULT_REGION = "us-east-1"
 # ---------------------------------------------------------------------------
 
 [tasks.verify]
-description = "All fast sensors: no-MinIO guard, shellcheck, typecheck, unit tests"
-depends = ["check-no-minio", "shellcheck", "typecheck", "test"]
+description = "All fast sensors: no-MinIO guard, doc budgets, shellcheck, typecheck, unit tests"
+depends = ["check-no-minio", "check-doc-size", "shellcheck", "typecheck", "test"]
+
+[tasks.check-doc-size]
+description = "Keep instruction files inside their token budget (SKILL.md 150 lines, references 300)"
+run = 'bash scripts/harness/check-doc-size.sh'
 
 [tasks.check-no-minio]
 description = "Fail if MinIO server/CLI/license references creep back into code or config"
-run = """
-set -euo pipefail
-# Code, config and scripts only. Docs (README, AGENTS.md) may narrate the migration.
-files=$(git ls-files | grep -vE '^(README\\.md|AGENTS\\.md|LICENSE|NOTICE|mise\\.toml)$' \\
-  | grep -vE '(package-lock\\.json|uv\\.lock)$' || true)
-pattern='aistor|dl\\.min\\.io|quay\\.io/minio|minio\\.license|minio server|MINIO_ROOT_|minioadmin'
-hits=$(grep -nIiE "$pattern" $files 2>/dev/null || true)
-if [ -n "$hits" ]; then
-  echo "MinIO AIStor/CLI/license references found; the stack is RustFS-only:" >&2
-  echo "$hits" >&2
-  echo "The minio SDK packages (npm 'minio', PyPI 'minio') are Apache-2.0 and allowed." >&2
-  exit 1
-fi
-echo "OK: no MinIO server, CLI or license references"
-"""
+run = 'bash scripts/harness/check-no-minio.sh'
 
 [tasks.shellcheck]
 description = "Lint the POSIX/bash launcher scripts"
-run = 'shellcheck scripts/*.sh'
+run = 'shellcheck scripts/*.sh scripts/harness/*.sh'
 
 [tasks.typecheck]
 description = "TypeScript typecheck (no emit)"
@@ -97,7 +87,7 @@ run = 'docker compose logs -f rustfs'
 [tasks.storage-health]
 description = "Wait until RustFS reports liveness and readiness on :9000"
 run = """
-set -euo pipefail
+set -eo pipefail
 for i in $(seq 1 40); do
   if curl -fsS "$S3_ENDPOINT/health" >/dev/null && curl -fsS "$S3_ENDPOINT/health/ready" >/dev/null; then
     echo "RustFS ready at $S3_ENDPOINT (console: http://localhost:9001)"
@@ -112,7 +102,7 @@ exit 1
 [tasks.aws-setup]
 description = "Generate the repo-local AWS CLI config and credentials pointing at RustFS"
 run = """
-set -euo pipefail
+set -eo pipefail
 mkdir -p "$(dirname "$AWS_CONFIG_FILE")"
 
 cat > "$AWS_CONFIG_FILE" <<EOF
@@ -158,7 +148,7 @@ aws s3api list-buckets --query 'Buckets[].Name' --output table
 description = "Create the snaps and analysis buckets if they are missing"
 depends = ["aws-setup"]
 run = """
-set -euo pipefail
+set -eo pipefail
 for b in "$S3_PHOTOS_BUCKET" "$S3_RESULTS_BUCKET"; do
   if aws s3api head-bucket --bucket "$b" >/dev/null 2>&1; then
     echo "bucket $b exists"
@@ -173,7 +163,7 @@ done
 description = "Create the scoped crowd-counter user and bucket policy via the RustFS admin API"
 depends = ["buckets"]
 run = """
-set -euo pipefail
+set -eo pipefail
 # RustFS IAM lives on the admin REST API (/rustfs/admin/v3), which the AWS CLI
 # cannot reach: 'aws iam' is not routed to this endpoint. These are SigV4-signed
 # curl calls, all idempotent PUTs. Verify on first run against your container.
@@ -225,6 +215,14 @@ run = 'cd agent && uv sync'
 [tasks.agent-dev]
 description = "Run the Google ADK agent on :8000"
 run = 'cd agent && uv sync && uv run smart-crowd-counter-agent'
+
+[tasks.phase]
+description = "Append a ledger row; single writer for .harness/phases.toml"
+run = 'bash scripts/harness/phase.sh'
+
+[tasks.phase-status]
+description = "Show the phase ledger"
+run = 'cat .harness/phases.toml'
 
 [tasks.env-check]
 description = "Verify the toolchain and the storage-related environment"

@@ -11,6 +11,7 @@ if [[ ! -f .env ]]; then
 fi
 set -a
 # shellcheck disable=SC1091
+# shellcheck disable=SC1090  # .env is loaded through tr to strip CRLF
 source <(tr -d '\r' < .env)
 set +a
 

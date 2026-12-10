@@ -40,10 +40,10 @@ A local, self-contained AI app: Next.js frontend/API, MinIO AIStor (Free tier, s
 
 ## Build discipline
 
-This repo is built in gated phases, with the local harness in `mise.toml` acting as the contract between the agent and the reviewer.
+Write code through the harness skill: **`skills/harness/SKILL.md`**. It holds the phase list, the sensor contract, the commit shape and the ledger rules. Read it before changing anything: the skill is the guide, `mise run verify` is the sensor, `.harness/phases.toml` is the record of what actually landed.
 
-- **One phase, one commit series.** Phase A removes MinIO and runs on RustFS. Phase B adds Apache Iceberg tables through the RustFS built-in REST catalog. Do not start a phase before the previous one is committed and `mise run verify` is green. The A→B boundary is a human checkpoint: ask before crossing it.
-- **Sensors before commits, not after.** `mise run verify` runs the no-MinIO guard, shellcheck, typecheck and unit tests. A phase is only done when that command passes.
-- **Guides stay short.** Facts that cost a search to discover belong here, one line each; anything mechanically checkable belongs in a mise task instead of prose.
-- **Prefer a task over a paragraph.** If an instruction describes a repeatable action, encode it in `mise.toml` so it is executable and testable.
-- **Phases must leave the tree working.** Static checks and unit tests must pass at every commit; anything needing a container (`docker compose up`, RustFS readiness, IAM provisioning) is flagged for human verification in the commit message rather than assumed green.
+Three things worth stating twice:
+
+- Phases are gated. Phase B starts only after the user approves the A → B transition.
+- `mise run verify` defines done. Container, IAM and inference checks are never assumed green; they are reported as "not run".
+- The demo is for humans: `mise run storage-up`, `storage-provision`, `web-dev`, `agent-dev`, plus the README. Users never need the harness skill.
