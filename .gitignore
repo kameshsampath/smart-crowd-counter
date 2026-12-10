@@ -50,5 +50,6 @@ minio.exe
 mc.exe
 .minio-data/
 .bin/
+.aws/
 .venv
 .vscode

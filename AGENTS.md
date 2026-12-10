@@ -37,3 +37,13 @@ A local, self-contained AI app: Next.js frontend/API, MinIO AIStor (Free tier, s
 
 - `next.config.mjs` pins `turbopack.root` and `outputFileTracingRoot` to the app directory; do not remove these pins when changing config.
 - Local vision models are rough at crowd counting; keep the "estimates, not attendance records" framing in user-facing copy.
+
+## Build discipline
+
+This repo is built in gated phases, with the local harness in `mise.toml` acting as the contract between the agent and the reviewer.
+
+- **One phase, one commit series.** Phase A removes MinIO and runs on RustFS. Phase B adds Apache Iceberg tables through the RustFS built-in REST catalog. Do not start a phase before the previous one is committed and `mise run verify` is green. The A→B boundary is a human checkpoint: ask before crossing it.
+- **Sensors before commits, not after.** `mise run verify` runs the no-MinIO guard, shellcheck, typecheck and unit tests. A phase is only done when that command passes.
+- **Guides stay short.** Facts that cost a search to discover belong here, one line each; anything mechanically checkable belongs in a mise task instead of prose.
+- **Prefer a task over a paragraph.** If an instruction describes a repeatable action, encode it in `mise.toml` so it is executable and testable.
+- **Phases must leave the tree working.** Static checks and unit tests must pass at every commit; anything needing a container (`docker compose up`, RustFS readiness, IAM provisioning) is flagged for human verification in the commit message rather than assumed green.
