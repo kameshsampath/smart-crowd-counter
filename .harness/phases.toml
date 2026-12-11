@@ -65,3 +65,9 @@ id = "A"
 status = "in_progress"
 at = "2026-12-11T11:16:51Z"
 note = "commit 5/5: README on RustFS and LM Studio; A awaits human checks"
+
+[[phase]]
+id = "A"
+status = "complete"
+at = "2026-12-11T11:22:17Z"
+note = "compose up, upload+GPS, scoped user, real LM Studio inference verified"
