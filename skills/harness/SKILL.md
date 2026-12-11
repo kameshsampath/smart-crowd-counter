@@ -19,7 +19,7 @@ Agent-only. A user runs and demos the stack with `mise run ...` and the README; 
 - In the commit message, separate what sensors proved from what only a human can verify: containers, the RustFS IAM call, model inference.
 - Stop at the A→B boundary and ask. Phase transitions are human decisions, not agent ones.
 - Put operational facts discovered the hard way into [storage-reference.md](storage-reference.md), one line each, instead of into prose in the middle of a workflow.
-- Keep `work/BUILDLOG.md` current with every change: status, next step, verified, not run. It is the handoff for a fresh session. It lives outside git (excluded by the user's global gitignore), so it is never committed; the tracked state is the ledger plus this skill.
+- Keep `work/BUILDLOG.md` current with every change: status, next step, verified, not run. It is the handoff for a fresh session. It lives outside git (excluded by the user's global gitignore), so it is never committed. The same goes for `.harness/phases.toml`, which `.gitignore` excludes: both are per-machine working state, and the tracked record is the skill plus the commit history.
 
 ## Forbidden
 
@@ -35,7 +35,7 @@ Agent-only. A user runs and demos the stack with `mise run ...` and the README; 
 2. Make the smallest change that satisfies the current phase.
 3. `mise run verify`. Read the failure, fix, repeat. Do not commit red.
 4. Commit using the shape in [commits.md](commits.md).
-5. `mise run phase <id> <status> "<note>"` and commit the ledger change with that phase.
+5. `mise run phase <id> <status> "<note>"` as you go. The ledger is gitignored, so there is nothing to commit for it.
 
 ## References
 

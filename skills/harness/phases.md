@@ -4,14 +4,14 @@ Entry and exit criteria per phase. Order is mandatory: a phase starts only after
 
 | # | Phase | Entry | Exit |
 |---|---|---|---|
-| 0 | Harness | repo at `main` | `mise run verify` exists; guard runs; ledger exists |
+| 0 | Harness | repo at `main` | `mise run verify` exists; guard runs; the local ledger exists |
 | A | RustFS replaces MinIO | Phase 0 committed | no MinIO AIStor/CLI/license references; container upload verified by a human |
 | B | Iceberg tables | Phase A committed; **ask the user first** | `estimates` table written by the agent, read back from two engines |
 | C | SDK swap to the AWS SDKs | user decides (done before B) | `minio` SDK packages gone from npm, PyPI and both lockfiles; guard renamed `check-s3-only` and extended to the bare word |
 
 ## Phase 0 — Harness
 
-Adds `mise.toml`, the sensors, this skill and the ledger. No behaviour change to the running stack. the S3-only guard is red by design; it turns green in Phase A.
+Adds `mise.toml`, the sensors, this skill and the local ledger (`.harness/`, gitignored). No behaviour change to the running stack. the S3-only guard is red by design; it turns green in Phase A.
 
 ## Phase A — RustFS replaces MinIO
 

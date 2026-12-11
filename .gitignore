@@ -47,5 +47,6 @@ next-env.d.ts
 __pycache__/
 .rustfs-data/
 .aws/
+.harness/
 .venv
 .vscode
