@@ -10,6 +10,7 @@ OpenAI-compatible server, the default) or `ollama`.
 """
 
 import base64
+import contextlib
 import io
 import json
 import logging
@@ -17,10 +18,11 @@ import os
 import re
 from urllib.parse import urlparse
 
+import boto3
+from botocore.config import Config
 from fastapi import FastAPI
 from fastapi.responses import JSONResponse
 from google.genai import types
-from minio import Minio
 from PIL import Image, ImageOps
 from pydantic import BaseModel
 
@@ -95,19 +97,38 @@ class AnalyzeRequest(BaseModel):
 JSON_FENCE = re.compile(r"^\s*```(?:json)?\s*|\s*```\s*$")
 
 
-def _s3_client() -> Minio:
+@contextlib.contextmanager
+def _without_aws_profile():
+    """Build the client as though no AWS CLI profile were configured.
+
+    `S3_*` holds the credentials for this stack. A shell-level `AWS_PROFILE` that
+    names a profile missing from `~/.aws/config` would otherwise make boto3 refuse
+    to build a client that already carries explicit keys.
+    """
+    saved = {
+        key: os.environ.pop(key)
+        for key in ("AWS_PROFILE", "AWS_DEFAULT_PROFILE")
+        if key in os.environ
+    }
+    try:
+        yield
+    finally:
+        os.environ.update(saved)
+
+
+def _s3_client():
     raw = os.environ.get("S3_ENDPOINT", "localhost:9000").strip().rstrip("/")
     use_tls_env = os.environ.get("S3_USE_TLS")
     if "://" in raw:
         parsed = urlparse(raw)
-        endpoint = parsed.netloc or parsed.path
+        host = parsed.netloc or parsed.path
         secure = (
             use_tls_env.lower() != "false"
             if use_tls_env is not None
             else parsed.scheme.lower() == "https"
         )
     else:
-        endpoint = raw
+        host = raw
         secure = use_tls_env.lower() != "false" if use_tls_env is not None else False
     access_key = (
         os.environ.get("S3_ACCESS_KEY")
@@ -119,22 +140,32 @@ def _s3_client() -> Minio:
         or os.environ.get("S3_APP_SECRET")
         or "rustfsadmin"
     )
-    return Minio(
-        endpoint,
-        access_key=access_key,
-        secret_key=secret_key,
-        secure=secure,
-    )
+    with _without_aws_profile():
+        return boto3.client(
+            "s3",
+            endpoint_url=f"{'https' if secure else 'http'}://{host}",
+            aws_access_key_id=access_key,
+            aws_secret_access_key=secret_key,
+            region_name=os.environ.get("AWS_REGION", "us-east-1"),
+            config=Config(
+                # RustFS serves path-style URLs, and it rejects the flexible
+                # checksums botocore sends by default: only send when required.
+                s3={"addressing_style": "path"},
+                signature_version="s3v4",
+                request_checksum_calculation="when_required",
+                response_checksum_validation="when_required",
+            ),
+        )
 
 
 def fetch_photo_from_bucket(path: str) -> bytes:
     client = _s3_client()
-    response = client.get_object(S3_PHOTOS_BUCKET, path)
+    response = client.get_object(Bucket=S3_PHOTOS_BUCKET, Key=path)
+    body = response["Body"]
     try:
-        return response.read()
+        return body.read()
     finally:
-        response.close()
-        response.release_conn()
+        body.close()
 
 
 def prepare_image_for_inference(
