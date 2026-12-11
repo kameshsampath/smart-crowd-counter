@@ -1,62 +1,65 @@
 services:
-  aistor:
-    image: quay.io/minio/aistor/minio:latest
-    command: server /data --license /minio.license --console-address ":9001"
+  # Named volumes are created root-owned, but RustFS runs as uid/gid 10001.
+  rustfs-perms:
+    image: alpine:3
+    user: root
+    volumes:
+      - rustfs-data:/data
+    command: chown -R 10001:10001 /data
+
+  rustfs:
+    image: rustfs/rustfs:1.0.7
+    depends_on:
+      rustfs-perms:
+        condition: service_completed_successfully
     environment:
-      MINIO_ROOT_USER: ${S3_ACCESS_KEY:-minioadmin}
-      MINIO_ROOT_PASSWORD: ${S3_SECRET_KEY:-minioadmin}
+      RUSTFS_ACCESS_KEY: ${S3_ACCESS_KEY:-rustfsadmin}
+      RUSTFS_SECRET_KEY: ${S3_SECRET_KEY:-rustfsadmin}
+      RUSTFS_VOLUMES: /data
+      RUSTFS_ADDRESS: ":9000"
+      RUSTFS_CONSOLE_ENABLE: "true"
+      RUSTFS_CONSOLE_ADDRESS: ":9001"
     ports:
       - "9000:9000"
       - "9001:9001"
     volumes:
-      - minio-data:/data
-      - ./minio.license:/minio.license:ro
+      - rustfs-data:/data
+    healthcheck:
+      # /health is liveness, /health/ready returns 503 until storage is usable.
+      test: ["CMD-SHELL", "curl --fail -sS http://127.0.0.1:9000/health && curl --fail -sS http://127.0.0.1:9000/health/ready"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
 
-  aistor-init:
-    build:
-      context: ./docker
-      dockerfile: mc.Dockerfile
+  # Bucket bootstrap only. RustFS IAM lives on its own admin API, which the AWS
+  # CLI cannot reach: run `mise run storage-iam` for the scoped service user.
+  storage-init:
+    image: amazon/aws-cli:2.42.6
     depends_on:
-      aistor:
-        condition: service_started
+      rustfs:
+        condition: service_healthy
     environment:
-      MINIO_ROOT_USER: ${S3_ACCESS_KEY:-minioadmin}
-      MINIO_ROOT_PASSWORD: ${S3_SECRET_KEY:-minioadmin}
-      APP_USER: ${S3_APP_USER:-crowd-counter}
-      APP_SECRET: ${S3_APP_SECRET:-crowd-counter-dev-secret}
+      AWS_ACCESS_KEY_ID: ${S3_ACCESS_KEY:-rustfsadmin}
+      AWS_SECRET_ACCESS_KEY: ${S3_SECRET_KEY:-rustfsadmin}
+      AWS_ENDPOINT_URL: http://rustfs:9000
+      AWS_REGION: us-east-1
+      AWS_DEFAULT_REGION: us-east-1
+      AWS_EC2_METADATA_DISABLED: "true"
+      # RustFS does not implement the flexible-checksum extensions awscli
+      # enables by default.
+      AWS_REQUEST_CHECKSUM_CALCULATION: when_required
+      AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
       PHOTOS_BUCKET: ${S3_PHOTOS_BUCKET:-snaps}
       RESULTS_BUCKET: ${S3_RESULTS_BUCKET:-analysis}
     entrypoint: ["/bin/sh", "-c"]
     command:
       - |
         set -e
-        until mc alias set app http://aistor:9000 "$$MINIO_ROOT_USER" "$$MINIO_ROOT_PASSWORD" >/dev/null 2>&1 && mc ready app >/dev/null 2>&1; do
-          echo "aistor-init: waiting for aistor..."
-          sleep 2
+        for b in "$$PHOTOS_BUCKET" "$$RESULTS_BUCKET"; do
+          aws s3api head-bucket --bucket "$$b" 2>/dev/null || aws s3api create-bucket --bucket "$$b"
         done
-        mc mb --ignore-existing "app/$$PHOTOS_BUCKET" "app/$$RESULTS_BUCKET"
-        cat > /tmp/crowd-counter-policy.json <<EOF
-        {
-          "Version": "2012-10-17",
-          "Statement": [
-            {
-              "Effect": "Allow",
-              "Action": ["s3:*"],
-              "Resource": [
-                "arn:aws:s3:::$$PHOTOS_BUCKET",
-                "arn:aws:s3:::$$PHOTOS_BUCKET/*",
-                "arn:aws:s3:::$$RESULTS_BUCKET",
-                "arn:aws:s3:::$$RESULTS_BUCKET/*"
-              ]
-            }
-          ]
-        }
-        EOF
-        mc admin policy create app crowd-counter /tmp/crowd-counter-policy.json || true
-        mc admin user remove app "$$APP_USER" >/dev/null 2>&1 || true
-        mc admin user add app "$$APP_USER" "$$APP_SECRET"
-        mc admin policy attach app crowd-counter --user "$$APP_USER"
-        echo "aistor-init: buckets and service user ready"
+        echo "storage-init: buckets $$PHOTOS_BUCKET and $$RESULTS_BUCKET ready"
 
   ollama:
     image: ollama/ollama:latest
@@ -79,9 +82,11 @@ services:
       OLLAMA_BASE_URL: ${COMPOSE_OLLAMA_URL:-http://ollama:11434}
       OLLAMA_API_BASE: ${COMPOSE_OLLAMA_URL:-http://ollama:11434}
       AGENT_MODEL: ${AGENT_MODEL:-qwen2.5vl:7b}
-      S3_ENDPOINT: aistor:9000
-      S3_ACCESS_KEY: ${S3_APP_USER:-crowd-counter}
-      S3_SECRET_KEY: ${S3_APP_SECRET:-crowd-counter-dev-secret}
+      S3_ENDPOINT: rustfs:9000
+      # Root credentials by default so a bare `docker compose up` works. For the
+      # scoped user, run `mise run storage-iam` and set S3_APP_USER/S3_APP_SECRET.
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY:-rustfsadmin}
+      S3_SECRET_KEY: ${S3_SECRET_KEY:-rustfsadmin}
       S3_USE_TLS: "false"
       S3_PHOTOS_BUCKET: ${S3_PHOTOS_BUCKET:-snaps}
       S3_RESULTS_BUCKET: ${S3_RESULTS_BUCKET:-analysis}
@@ -92,15 +97,15 @@ services:
     depends_on:
       ollama:
         condition: service_started
-      aistor-init:
+      storage-init:
         condition: service_completed_successfully
 
   web:
     build: .
     environment:
-      S3_ENDPOINT: aistor:9000
-      S3_ACCESS_KEY: ${S3_APP_USER:-crowd-counter}
-      S3_SECRET_KEY: ${S3_APP_SECRET:-crowd-counter-dev-secret}
+      S3_ENDPOINT: rustfs:9000
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY:-rustfsadmin}
+      S3_SECRET_KEY: ${S3_SECRET_KEY:-rustfsadmin}
       S3_USE_TLS: "false"
       S3_PHOTOS_BUCKET: ${S3_PHOTOS_BUCKET:-snaps}
       S3_RESULTS_BUCKET: ${S3_RESULTS_BUCKET:-analysis}
@@ -110,13 +115,13 @@ services:
     ports:
       - "3000:3000"
     depends_on:
-      aistor:
-        condition: service_started
-      aistor-init:
+      rustfs:
+        condition: service_healthy
+      storage-init:
         condition: service_completed_successfully
       agent:
         condition: service_started
 
 volumes:
-  minio-data:
+  rustfs-data:
   ollama-models:

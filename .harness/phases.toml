@@ -5,3 +5,9 @@ id = "0"
 status = "complete"
 at = "2026-12-10T23:59:10Z"
 note = "mise tasks, sensors, harness skill, ledger"
+
+[[phase]]
+id = "A"
+status = "in_progress"
+at = "2026-12-11T00:02:40Z"
+note = "commit 1/5: compose on RustFS 1.0.7"

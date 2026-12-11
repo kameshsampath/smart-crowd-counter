@@ -19,6 +19,7 @@ Agent-only. A user runs and demos the stack with `mise run ...` and the README; 
 - In the commit message, separate what sensors proved from what only a human can verify: containers, the RustFS IAM call, model inference.
 - Stop at the A→B boundary and ask. Phase transitions are human decisions, not agent ones.
 - Put operational facts discovered the hard way into [storage-reference.md](storage-reference.md), one line each, instead of into prose in the middle of a workflow.
+- Update `work/BUILDLOG.md` in the same commit as the change: status, next step, verified, not run. It is the handoff for a fresh session.
 
 ## Forbidden
 
