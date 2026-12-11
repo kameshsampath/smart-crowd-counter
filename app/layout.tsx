@@ -7,7 +7,7 @@ import "./globals.css"
 
 export const metadata: Metadata = {
   title: APP_TITLE,
-  description: "Conference photos, attendee estimates and hands-up counts powered by a Google ADK agent and a local vision model served by Ollama or LM Studio.",
+  description: "Conference photos, attendee estimates and hands-up counts powered by a Google ADK agent and a local vision model served by LM Studio or Ollama.",
   icons: { icon: LOGO_SRC },
 }
 

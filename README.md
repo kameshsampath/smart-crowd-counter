@@ -7,24 +7,31 @@
 ![React](https://img.shields.io/badge/React-19-61DAFB?logo=react)
 [![Docker](https://img.shields.io/badge/docker-compose-2496ED?logo=docker)](docker-compose.yml)
 
-Upload conference session photos and get estimates of attendee count, raised hands, and a caption for each photo. Everything runs on your own machine: a Google ADK agent calls a local vision model through Ollama (the default) or LM Studio, and photos are stored in RustFS. An optional map shows where each photo was taken, using EXIF GPS.
+Upload conference session photos and get estimates of attendee count, raised hands, and a caption for each photo. Everything runs on your own machine: a Google ADK agent calls a local vision model through LM Studio (the default) or Ollama, and photos are stored in RustFS. An optional map shows where each photo was taken, using EXIF GPS.
 
 ## Run it
 
 Prerequisites:
 
 - [Docker](https://docs.docker.com/engine/install/) with the Compose v2 plugin (`docker compose`, not `docker-compose`).
-- A local model server on the host, with a vision model loaded. [Ollama](https://ollama.com/) is the default:
+- A local model server on the host, serving a vision model. [LM Studio](https://lmstudio.ai/) is the default; its `lms` CLI downloads and serves the model in one line each:
+
+  ```sh
+  lms get qwen/qwen2.5-vl-7b   # ~5.5 GB; add --select to pick a smaller quantization
+  lms server start             # OpenAI-compatible API on :1234
+  ```
+
+  `.env.example` ships the matching defaults, `LLM_PROVIDER=lmstudio` and `AGENT_MODEL=qwen/qwen2.5-vl-7b`, which is the id `lms ls` prints. [Ollama](https://ollama.com/) works instead:
 
   ```sh
   ollama pull qwen2.5vl:7b   # ~5 GB. Use qwen2.5vl:3b on low-RAM machines (~3.5 GB)
   ```
 
-  `.env.example` ships the matching defaults, `LLM_PROVIDER=ollama` and `AGENT_MODEL=qwen2.5vl:7b`, an Ollama tag. [LM Studio](https://lmstudio.ai/) works instead: start its Local Server, load a vision model, set `LLM_PROVIDER=lmstudio` and point `AGENT_MODEL` at the id its Local Server tab reports, such as `qwen/qwen2.5-vl-7b` (it may list the local folder name instead).
+  Then set `LLM_PROVIDER=ollama` and `AGENT_MODEL=qwen2.5vl:7b`: Ollama uses tags where LM Studio uses catalog ids, so the model id changes with the runtime.
 
 - Only for the manual setup below: [uv](https://docs.astral.sh/uv/) and Node.js 24 LTS (v24.14.1, pinned in `.nvmrc`; `package.json` enforces `>=24.14.1`).
 
-Picking a different vision model for the memory you have? [tensor-tamer](https://github.com/kameshsampath/tensor-tamer) ranks GGUF and MLX models against your machine's budget and shows the sizing math, without cloning anything:
+Picking a different vision model for the memory you have? [tensor-tamer](https://github.com/kameshsampath/tensor-tamer) ranks GGUF and MLX models against your machine's budget, shows the sizing math, and prints the `lms` command to serve the one you pick, without cloning anything:
 
 ```sh
 uvx --from git+https://github.com/kameshsampath/tensor-tamer.git fit-models --search "qwen vl"
@@ -65,7 +72,7 @@ With no photos of your own at hand, use the synthetic samples in [`data/`](data/
 | Agent health | http://localhost:8000/health |
 | RustFS console | http://localhost:9001 (`rustfsadmin` / `rustfsadmin`) |
 
-GPU: RustFS does not use a GPU. Object storage is CPU and I/O bound, so a GPU machine gains nothing there. The GPU matters for the model server. When Ollama or LM Studio runs on the host, its native Windows, Linux, and macOS build uses an NVIDIA GPU (CUDA) or Apple Metal automatically; `ollama ps` shows the share of layers on the GPU, and LM Studio shows GPU offload per layer. The model server is deliberately not a compose service: Docker Desktop cannot pass a GPU through on macOS, Linux and Windows need `deploy.resources.reservations` plus a matching driver, and on a 16 GB machine a 7B model has to fit inside the Docker VM.
+GPU: RustFS does not use a GPU. Object storage is CPU and I/O bound, so a GPU machine gains nothing there. The GPU matters for the model server. When LM Studio or Ollama runs on the host, its native Windows, Linux, and macOS build uses an NVIDIA GPU (CUDA) or Apple Metal automatically; LM Studio shows GPU offload per layer (and `lms ps` confirms the device), and `ollama ps` shows the share. The model server is deliberately not a compose service: Docker Desktop cannot pass a GPU through on macOS, Linux and Windows need `deploy.resources.reservations` plus a matching driver, and on a 16 GB machine a 7B model has to fit inside the Docker VM.
 
 ### Manual local setup
 
@@ -90,7 +97,7 @@ docker compose up --build -d
 
 The whole stack measured about 0.8 GB inside the Docker VM (RustFS 19 MB, agent 115 MB, web 629 MB), and Docker caps its VM at roughly half the host RAM. The model needs the RAM, and it runs on the host. If you raised the WSL2 memory limit for an earlier version of this stack, lower it again in `%USERPROFILE%\.wslconfig` and apply it with `wsl --shutdown`.
 
-The stack in Docker is the web app, the agent and the object store. The model server stays on the host, and the agent reaches it through the `host-gateway` mapping (built in on Windows and macOS, declared for Linux in `docker-compose.yml`): Ollama at `:11434` by default, or LM Studio at `:1234/v1` when `LLM_PROVIDER=lmstudio`. `COMPOSE_OLLAMA_URL` and `COMPOSE_LMSTUDIO_URL` override those addresses.
+The stack in Docker is the web app, the agent and the object store. The model server stays on the host, and the agent reaches it through the `host-gateway` mapping (built in on Windows and macOS, declared for Linux in `docker-compose.yml`): LM Studio at `:1234/v1` by default, or Ollama at `:11434` when `LLM_PROVIDER=ollama`. `COMPOSE_LMSTUDIO_URL` and `COMPOSE_OLLAMA_URL` override those addresses.
 
 Prefer another store? The app only uses the S3 API, so `S3_ENDPOINT` also accepts community MinIO, SeaweedFS or real AWS; only the RustFS-specific tasks (`storage-iam`) assume this stack.
 
@@ -102,8 +109,8 @@ flowchart LR
     W -->|"S3 API"| M["RustFS :9000<br/>snaps + analysis buckets"]
     W -->|"POST /analyze"| A["ADK agent :8000"]
     A -->|"S3 GET photo"| M
-    A -->|"ollama_chat / lm_studio"| O["Ollama :11434<br/>or LM Studio :1234"]
-    O --> V["vision model<br/>default qwen2.5vl:7b"]
+    A -->|"lm_studio / ollama_chat"| O["LM Studio :1234<br/>or Ollama :11434"]
+    O --> V["vision model<br/>default qwen/qwen2.5-vl-7b"]
 ```
 
 ## API flow
@@ -189,9 +196,9 @@ The server is RustFS, but the S3 clients are the Apache-2.0 `minio` npm package 
 ## References
 
 - [Google ADK documentation](https://google.github.io/adk-docs/) - the agent framework
-- [Ollama](https://ollama.com/) - local model server; the default runtime
-- [LM Studio](https://lmstudio.ai/) - alternative local model server and GUI
-- [tensor-tamer](https://github.com/kameshsampath/tensor-tamer) - ranks GGUF and MLX models that fit your memory budget, with the sizing math, when you want to swap in a different vision model
+- [LM Studio](https://lmstudio.ai/) - local model server and GUI; the default runtime, with the `lms` CLI for `lms get` and `lms server start`
+- [Ollama](https://ollama.com/) - alternative local model runtime
+- [tensor-tamer](https://github.com/kameshsampath/tensor-tamer) - ranks GGUF and MLX models that fit your memory budget, with the sizing math and the `lms` command to serve the pick, when you want to swap in a different vision model
 - [RustFS](https://rustfs.com/) - Apache-2.0, S3-compatible object storage
 - [LiteLLM](https://docs.litellm.ai/) - model client in the agent; its `lm_studio/` and `ollama_chat/` prefixes route to each runtime
 - [AWS CLI](https://aws.amazon.com/cli/) - bucket and object operations against RustFS

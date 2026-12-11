@@ -56,7 +56,7 @@ switch ($LlmProvider) {
     "lmstudio" {
         $LlmUrl = $env:LMSTUDIO_BASE_URL
         $LlmList = "$LlmUrl/models"
-        $LlmHint = "Start LM Studio, load a vision model, then set AGENT_MODEL to the id it lists below."
+        $LlmHint = "Start LM Studio, then: lms get $AgentModel (downloads it) and lms server start"
     }
     default {
         throw "LLM_PROVIDER must be 'ollama' or 'lmstudio'; .env.example holds the defaults, got '$LlmProvider'."

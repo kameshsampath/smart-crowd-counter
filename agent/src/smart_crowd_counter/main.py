@@ -5,8 +5,8 @@ photos from RustFS, downscales an in-memory copy so vision token
 counts stay compact, runs a local vision model, and returns
 structured crowd estimates.
 
-The runtime is selected by `LLM_PROVIDER`: `ollama` (the default) or
-`lmstudio` (LM Studio's OpenAI-compatible server).
+The runtime is selected by `LLM_PROVIDER`: `lmstudio` (LM Studio's
+OpenAI-compatible server, the default) or `ollama`.
 """
 
 import base64
@@ -30,10 +30,10 @@ from google.adk.runners import InMemoryRunner
 
 logger = logging.getLogger(__name__)
 
-LLM_PROVIDER = os.environ.get("LLM_PROVIDER", "ollama").strip().lower()
-# Each runtime names the same family differently: Ollama uses a tag, LM Studio
-# uses its catalog id.
-DEFAULT_MODELS = {"ollama": "qwen2.5vl:7b", "lmstudio": "qwen/qwen2.5-vl-7b"}
+LLM_PROVIDER = os.environ.get("LLM_PROVIDER", "lmstudio").strip().lower()
+# Each runtime names the same family differently: LM Studio uses its catalog id,
+# which `lms get` and `lms ls` print; Ollama uses a tag.
+DEFAULT_MODELS = {"lmstudio": "qwen/qwen2.5-vl-7b", "ollama": "qwen2.5vl:7b"}
 AGENT_MODEL = os.environ.get("AGENT_MODEL") or DEFAULT_MODELS.get(LLM_PROVIDER, "")
 OLLAMA_BASE_URL = os.environ.get("OLLAMA_BASE_URL", "http://localhost:11434")
 LMSTUDIO_BASE_URL = os.environ.get("LMSTUDIO_BASE_URL", "http://localhost:1234/v1")

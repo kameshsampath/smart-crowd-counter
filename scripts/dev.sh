@@ -44,7 +44,7 @@ case "${LLM_PROVIDER:-}" in
     LLM_URL="${LMSTUDIO_BASE_URL:-}"
     LLM_LIST="$LLM_URL/models"
     LLM_KEY="id"
-    LLM_HINT="Start LM Studio, load a vision model, then set AGENT_MODEL to the id it lists below."
+    LLM_HINT="Start LM Studio, then: lms get $AGENT_MODEL (downloads it) and lms server start"
     ;;
   *)
     echo "[dev] LLM_PROVIDER must be 'ollama' or 'lmstudio'; .env.example holds the defaults, got '${LLM_PROVIDER:-}'." >&2
