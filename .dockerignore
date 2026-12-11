@@ -9,6 +9,7 @@ build
 .aws
 .rustfs-data
 agent/.venv
+data
 __pycache__
 *.log
 .DS_Store
