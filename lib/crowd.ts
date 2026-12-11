@@ -9,9 +9,9 @@ export const PROMPT_PATTERN = `POST /analyze  (ADK agent service)
 
 -- 1. Photo is uploaded to the 'snaps' bucket with EXIF GPS in S3 object metadata & tags.
 -- 2. The ADK agent fetches the photo directly from 'snaps', downscales an in-memory copy
---    (<=1280px) to fit Ollama's context window, and prompts the vision model for JSON:
+--    (<=1280px) to fit the model's context window, and prompts the vision model for JSON:
 --    { total_attendees, raised_hands, percentage_with_hands_up, caption }
--- 3. Results are stamped onto the photo's AIStor S3 metadata/tags and cached in 'analysis'
+-- 3. Results are stamped onto the photo's RustFS S3 metadata/tags and cached in 'analysis'
 --    so analyzed photos are never sent to the model again.`
 
 export type Photo = {

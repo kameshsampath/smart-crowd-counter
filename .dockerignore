@@ -6,12 +6,10 @@ out
 build
 .env*
 !.env.example
-.minio-data
-.bin
+.aws
+.rustfs-data
 agent/.venv
+data
 __pycache__
-minio.license
-minio.exe
-mc.exe
 *.log
 .DS_Store

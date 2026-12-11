@@ -4,125 +4,95 @@ set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$REPO_ROOT"
 
-# 1. Load .env (creating from .env.example if needed)
-if [[ ! -f .env ]]; then
-  cp .env.example .env
-  echo "[dev] Created .env from .env.example"
+# 1. Defaults come from .env.example, the file the README tells users to copy to
+# .env for overrides. docker compose reads .env itself, so the launcher and the
+# stack agree on every value, and no default is written twice. The two files are
+# concatenated into one temporary file because bash 3.2 (macOS /bin/bash) drops
+# the assignments from `source <(...)`.
+ENV_TMP="$(mktemp)"
+trap 'rm -f "$ENV_TMP"' EXIT
+tr -d '\r' < .env.example > "$ENV_TMP"
+if [[ -f .env ]]; then
+  tr -d '\r' < .env >> "$ENV_TMP"
 fi
 set -a
-# shellcheck disable=SC1091
-source <(tr -d '\r' < .env)
+# shellcheck disable=SC1090  # generated at run time from .env.example and .env
+source "$ENV_TMP"
 set +a
 
-ROOT_USER="${S3_ACCESS_KEY:-minioadmin}"
-ROOT_PASSWORD="${S3_SECRET_KEY:-minioadmin}"
-APP_USER="${S3_APP_USER:-crowd-counter}"
-APP_SECRET="${S3_APP_SECRET:-crowd-counter-dev-secret}"
-PHOTOS_BUCKET="${S3_PHOTOS_BUCKET:-snaps}"
-RESULTS_BUCKET="${S3_RESULTS_BUCKET:-analysis}"
-AGENT_MODEL="${AGENT_MODEL:-qwen2.5vl:7b}"
-OLLAMA_BASE_URL="${OLLAMA_BASE_URL:-http://localhost:11434}"
-
-if [[ ! -f minio.license ]]; then
-  echo "Error: Missing minio.license in $REPO_ROOT." >&2
-  echo "Download a free single-node license at https://min.io/pricing and save it as minio.license." >&2
+# 2. Every service runs in Docker; check for it before touching anything else.
+if ! command -v docker >/dev/null 2>&1; then
+  echo "[dev] Docker is required: https://docs.docker.com/engine/install/" >&2
+  exit 1
+fi
+if ! docker compose version >/dev/null 2>&1; then
+  echo "[dev] The Docker Compose v2 plugin is required ('docker compose', not 'docker-compose')." >&2
   exit 1
 fi
 
-# 2. Ensure minio and mc binaries are available
-OS="$(uname -s | tr '[:upper:]' '[:lower:]')"
-ARCH="$(uname -m)"
-case "$ARCH" in
-  x86_64) ARCH="amd64" ;;
-  aarch64|arm64) ARCH="arm64" ;;
+# 3. The vision model runs on the host, not in compose: containers get no GPU on
+# macOS and need device reservations elsewhere, and the model has to fit inside
+# the Docker VM. Warn rather than fail, so storage and the UI still come up.
+case "${LLM_PROVIDER:-}" in
+  ollama)
+    LLM_URL="${OLLAMA_BASE_URL:-}"
+    LLM_LIST="$LLM_URL/api/tags"
+    LLM_KEY="name"
+    LLM_HINT="Start Ollama (https://ollama.com/download), then: ollama pull $AGENT_MODEL"
+    ;;
+  lmstudio)
+    LLM_URL="${LMSTUDIO_BASE_URL:-}"
+    LLM_LIST="$LLM_URL/models"
+    LLM_KEY="id"
+    LLM_HINT="Start LM Studio, then: lms get $AGENT_MODEL (downloads it) and lms server start"
+    ;;
+  *)
+    echo "[dev] LLM_PROVIDER must be 'ollama' or 'lmstudio'; .env.example holds the defaults, got '${LLM_PROVIDER:-}'." >&2
+    exit 1
+    ;;
 esac
 
-BIN_DIR="$REPO_ROOT/.bin"
-mkdir -p "$BIN_DIR"
-export PATH="$BIN_DIR:$PATH"
-
-if ! command -v minio >/dev/null 2>&1; then
-  echo "[dev] Downloading MinIO AIStor ($OS-$ARCH)..."
-  curl -fsSL "https://dl.min.io/aistor/minio/release/${OS}-${ARCH}/minio" -o "$BIN_DIR/minio"
-  chmod +x "$BIN_DIR/minio"
+if [[ -z "$LLM_URL" ]]; then
+  echo "[dev] The ${LLM_PROVIDER} base URL is empty; .env.example sets OLLAMA_BASE_URL and LMSTUDIO_BASE_URL." >&2
+  exit 1
 fi
 
-if ! command -v mc >/dev/null 2>&1; then
-  echo "[dev] Downloading MinIO Client ($OS-$ARCH)..."
-  curl -fsSL "https://dl.min.io/aistor/mc/release/${OS}-${ARCH}/mc" -o "$BIN_DIR/mc"
-  chmod +x "$BIN_DIR/mc"
+if [[ -z "${AGENT_MODEL:-}" ]]; then
+  echo "[dev] AGENT_MODEL is empty; .env.example sets the model id for each provider." >&2
+  exit 1
 fi
 
-MINIO_PID=""
-AGENT_PID=""
-cleanup() {
-  echo ""
-  echo "[dev] Stopping background services..."
-  [[ -n "$AGENT_PID" ]] && kill "$AGENT_PID" 2>/dev/null || true
-  [[ -n "$MINIO_PID" ]] && kill "$MINIO_PID" 2>/dev/null || true
-}
-trap cleanup INT TERM EXIT
-
-# 3. Start MinIO AIStor
-export MINIO_ROOT_USER="$ROOT_USER"
-export MINIO_ROOT_PASSWORD="$ROOT_PASSWORD"
-echo "[dev] Starting MinIO AIStor on :9000 (console :9001)..."
-minio server "$REPO_ROOT/.minio-data" --license "$REPO_ROOT/minio.license" --console-address ":9001" &
-MINIO_PID=$!
-
-# 4. Wait for AIStor and provision buckets + scoped service user
-until mc alias set local http://localhost:9000 "$ROOT_USER" "$ROOT_PASSWORD" >/dev/null 2>&1 && mc ready local >/dev/null 2>&1; do
-  sleep 1
-done
-
-mc mb --ignore-existing "local/$PHOTOS_BUCKET" "local/$RESULTS_BUCKET" >/dev/null
-POLICY_FILE="$(mktemp)"
-cat > "$POLICY_FILE" <<EOF
-{
-  "Version": "2012-10-17",
-  "Statement": [
-    {
-      "Effect": "Allow",
-      "Action": ["s3:*"],
-      "Resource": [
-        "arn:aws:s3:::${PHOTOS_BUCKET}",
-        "arn:aws:s3:::${PHOTOS_BUCKET}/*",
-        "arn:aws:s3:::${RESULTS_BUCKET}",
-        "arn:aws:s3:::${RESULTS_BUCKET}/*"
-      ]
-    }
-  ]
-}
-EOF
-mc admin policy create local crowd-counter "$POLICY_FILE" >/dev/null 2>&1 || true
-rm -f "$POLICY_FILE"
-mc admin user remove local "$APP_USER" >/dev/null 2>&1 || true
-mc admin user add local "$APP_USER" "$APP_SECRET" >/dev/null
-mc admin policy attach local crowd-counter --user "$APP_USER" >/dev/null
-echo "[dev] Buckets ($PHOTOS_BUCKET, $RESULTS_BUCKET) and service user ($APP_USER) ready."
-
-# 5. Low-RAM Ollama defaults & scoped S3 credentials for both agent and web app
-export OLLAMA_MAX_LOADED_MODELS="${OLLAMA_MAX_LOADED_MODELS:-1}"
-export OLLAMA_KEEP_ALIVE="${OLLAMA_KEEP_ALIVE:-2m}"
-export OLLAMA_BASE_URL
-export OLLAMA_API_BASE="$OLLAMA_BASE_URL"
-export AGENT_MODEL
-export S3_ACCESS_KEY="$APP_USER"
-export S3_SECRET_KEY="$APP_SECRET"
-
-echo "[dev] Syncing and starting Google ADK agent ($AGENT_MODEL) on :8000..."
-(
-  cd "$REPO_ROOT/agent"
-  uv sync
-  exec uv run smart-crowd-counter-agent
-) &
-AGENT_PID=$!
-
-# 6. Start Next.js web app
-if [[ ! -d node_modules ]]; then
-  echo "[dev] Installing npm dependencies..."
-  npm ci
+LLM_BODY="$(curl -fsS --max-time 3 "$LLM_LIST" 2>/dev/null || true)"
+if printf '%s' "$LLM_BODY" | grep -qF "$AGENT_MODEL"; then
+  echo "[dev] $LLM_PROVIDER at $LLM_URL has $AGENT_MODEL"
+else
+  echo "[dev] $LLM_PROVIDER is not reachable at $LLM_URL, or it has no model '$AGENT_MODEL'." >&2
+  echo "[dev]   $LLM_HINT" >&2
+  # LM Studio reports its own folder names, which need not match the catalog id.
+  # grep finds nothing when the server is down; that must not trip `set -e`.
+  REPORTED="$(printf '%s' "$LLM_BODY" \
+    | grep -oE "\"$LLM_KEY\"[[:space:]]*:[[:space:]]*\"[^\"]+\"" \
+    | sed -e 's/^[^:]*:[[:space:]]*"//' -e 's/"$//' \
+    | awk 'NR>1 {printf ", "} {printf "%s", $0}' || true)"
+  if [[ -n "$REPORTED" ]]; then
+    echo "[dev]   It reports: $REPORTED" >&2
+  fi
+  echo "[dev]   Analysis fails until then; the rest of the stack still runs." >&2
 fi
 
-echo "[dev] Starting Next.js on http://localhost:3000 (Ctrl+C to stop all services)..."
-npm run dev
+# 4. Bring up the rest. compose waits for the RustFS healthcheck and for
+# storage-init to create the buckets before starting the agent and the web app.
+echo "[dev] Starting the stack: web http://localhost:3000, agent :8000, RustFS :9000 (console :9001)"
+echo "[dev] Ctrl+C stops the containers; data stays in the rustfs-data volume."
+status=0
+docker compose up --build || status=$?
+
+# 130 is Ctrl+C, the normal way to stop this launcher.
+if [[ "$status" -ne 0 && "$status" -ne 130 ]]; then
+  echo "[dev] 'docker compose up' failed; see the container logs above." >&2
+  exit "$status"
+fi
+
+echo ""
+echo "[dev] Containers stopped. 'docker compose down' removes them; both volumes stay."
+echo "[dev] Scoped storage user: 'mise run storage-iam', then set S3_APP_USER/S3_APP_SECRET."
