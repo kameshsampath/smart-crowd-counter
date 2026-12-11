@@ -1,12 +1,23 @@
 import "server-only"
-import * as Minio from "minio"
+import {
+    CopyObjectCommand,
+    CreateBucketCommand,
+    DeleteObjectCommand,
+    GetObjectCommand,
+    HeadBucketCommand,
+    HeadObjectCommand,
+    ListObjectsV2Command,
+    PutObjectCommand,
+    PutObjectTaggingCommand,
+    S3Client,
+} from "@aws-sdk/client-s3"
 import { normalizeAnalysis, percentageOf } from "./crowd"
 import { coordinates } from "./gps"
 
 export const PHOTOS_BUCKET = process.env.S3_PHOTOS_BUCKET ?? "snaps"
 export const RESULTS_BUCKET = process.env.S3_RESULTS_BUCKET ?? "analysis"
 
-let client: Minio.Client
+let client: S3Client
 
 export function parseEndpoint(raw = process.env.S3_ENDPOINT ?? "localhost:9000", useTlsEnv = process.env.S3_USE_TLS) {
     const trimmed = raw.trim().replace(/\/+$/, "")
@@ -26,12 +37,16 @@ export function parseEndpoint(raw = process.env.S3_ENDPOINT ?? "localhost:9000",
 export function storage() {
     if (!client) {
         const { endPoint, port, useSSL } = parseEndpoint()
-        client = new Minio.Client({
-            endPoint,
-            port,
-            useSSL,
-            accessKey: process.env.S3_ACCESS_KEY ?? "",
-            secretKey: process.env.S3_SECRET_KEY ?? "",
+        client = new S3Client({
+            // The SDK takes one URL where the previous client took host and port.
+            endpoint: `${useSSL ? "https" : "http"}://${endPoint}:${port}`,
+            region: process.env.AWS_REGION ?? process.env.AWS_DEFAULT_REGION ?? "us-east-1",
+            // RustFS serves path-style URLs; virtual-hosted style would need DNS.
+            forcePathStyle: true,
+            credentials: {
+                accessKeyId: process.env.S3_ACCESS_KEY ?? "",
+                secretAccessKey: process.env.S3_SECRET_KEY ?? "",
+            },
         })
     }
     return client
@@ -43,7 +58,11 @@ export function ensureBuckets() {
         const s3 = storage()
         bucketsReady = (async () => {
             for (const bucket of [PHOTOS_BUCKET, RESULTS_BUCKET]) {
-                if (!(await s3.bucketExists(bucket))) await s3.makeBucket(bucket)
+                try {
+                    await s3.send(new HeadBucketCommand({ Bucket: bucket }))
+                } catch (_error) {
+                    await s3.send(new CreateBucketCommand({ Bucket: bucket }))
+                }
             }
         })()
     }
@@ -56,12 +75,16 @@ export async function listPhotos(): Promise<StoredObject[]> {
     const s3 = storage()
     await ensureBuckets()
     const objects: StoredObject[] = []
-    const stream = s3.listObjects(PHOTOS_BUCKET, "", true)
-    await new Promise<void>((resolve, reject) => {
-        stream.on("data", object => { if (object.name && isImagePath(object.name)) objects.push({ path: object.name, size: object.size ?? 0, modified: object.lastModified ?? new Date(0) }) })
-        stream.on("error", reject)
-        stream.on("end", resolve)
-    })
+    let token: string | undefined
+    do {
+        const page = await s3.send(new ListObjectsV2Command({ Bucket: PHOTOS_BUCKET, ContinuationToken: token }))
+        for (const object of page.Contents ?? []) {
+            if (object.Key && isImagePath(object.Key)) {
+                objects.push({ path: object.Key, size: object.Size ?? 0, modified: object.LastModified ?? new Date(0) })
+            }
+        }
+        token = page.IsTruncated ? page.NextContinuationToken : undefined
+    } while (token)
     return objects.sort((a, b) => b.modified.getTime() - a.modified.getTime() || a.path.localeCompare(b.path))
 }
 
@@ -71,27 +94,50 @@ export function isImagePath(path: string) {
 
 export type PhotoMeta = { latitude: number | null; longitude: number | null }
 
-function metaField(meta: Record<string, unknown> | undefined, key: string): string {
+function contentTypeFor(path: string) {
+    return path.toLowerCase().endsWith(".png") ? "image/png" : "image/jpeg"
+}
+
+function metaField(meta: Record<string, string> | undefined, key: string): string {
     if (!meta) return ""
     const val = meta[key] ?? meta[key.replace(/_/g, "-")] ?? meta[`x-amz-meta-${key}`] ?? meta[`x-amz-meta-${key.replace(/_/g, "-")}`]
     return typeof val === "string" ? val.trim() : ""
+}
+
+type StreamBody = { transformToByteArray(): Promise<Uint8Array> }
+
+async function bodyBytes(body: unknown): Promise<Buffer> {
+    const stream = body as StreamBody | undefined
+    if (!stream || typeof stream.transformToByteArray !== "function") throw new Error("empty S3 response body")
+    return Buffer.from(await stream.transformToByteArray())
 }
 
 export async function putPhoto(path: string, bytes: Buffer, gps: PhotoMeta) {
     const s3 = storage()
     await ensureBuckets()
     const hasGps = gps.latitude !== null && gps.longitude !== null
-    await s3.putObject(PHOTOS_BUCKET, path, bytes, bytes.length, {
-        "Content-Type": path.toLowerCase().endsWith(".png") ? "image/png" : "image/jpeg",
-        latitude: hasGps ? String(gps.latitude) : "",
-        longitude: hasGps ? String(gps.longitude) : "",
-        analyzed: "false",
-    })
+    await s3.send(
+        new PutObjectCommand({
+            Bucket: PHOTOS_BUCKET,
+            Key: path,
+            Body: bytes,
+            ContentLength: bytes.length,
+            ContentType: contentTypeFor(path),
+            Metadata: {
+                latitude: hasGps ? String(gps.latitude) : "",
+                longitude: hasGps ? String(gps.longitude) : "",
+                analyzed: "false",
+            },
+        }),
+    )
     try {
-        await s3.setObjectTagging(PHOTOS_BUCKET, path, {
-            analyzed: "false",
-            has_gps: hasGps ? "true" : "false",
-        })
+        await s3.send(
+            new PutObjectTaggingCommand({
+                Bucket: PHOTOS_BUCKET,
+                Key: path,
+                Tagging: { TagSet: [{ Key: "analyzed", Value: "false" }, { Key: "has_gps", Value: hasGps ? "true" : "false" }] },
+            }),
+        )
     } catch (_error) {
         /* tagging is best-effort on S3 stores */
     }
@@ -99,25 +145,27 @@ export async function putPhoto(path: string, bytes: Buffer, gps: PhotoMeta) {
 
 export async function getPhoto(path: string): Promise<{ bytes: Buffer; contentType: string }> {
     const s3 = storage()
-    const stream = await s3.getObject(PHOTOS_BUCKET, path)
-    const chunks: Buffer[] = []
-    for await (const chunk of stream) chunks.push(chunk as Buffer)
-    return { bytes: Buffer.concat(chunks), contentType: path.toLowerCase().endsWith(".png") ? "image/png" : "image/jpeg" }
+    const response = await s3.send(new GetObjectCommand({ Bucket: PHOTOS_BUCKET, Key: path }))
+    return { bytes: await bodyBytes(response.Body), contentType: contentTypeFor(path) }
 }
 
 export async function photoMeta(path: string): Promise<PhotoMeta> {
     const s3 = storage()
-    const stat = await s3.statObject(PHOTOS_BUCKET, path)
-    const rawLat = metaField(stat.metaData, "latitude")
-    const rawLon = metaField(stat.metaData, "longitude")
+    const head = await s3.send(new HeadObjectCommand({ Bucket: PHOTOS_BUCKET, Key: path }))
+    const rawLat = metaField(head.Metadata, "latitude")
+    const rawLon = metaField(head.Metadata, "longitude")
     if (!rawLat || !rawLon) return { latitude: null, longitude: null }
     return coordinates({ latitude: Number(rawLat), longitude: Number(rawLon) })
 }
 
 export async function deletePhoto(path: string) {
     const s3 = storage()
-    await s3.removeObject(PHOTOS_BUCKET, path)
-    try { await s3.removeObject(RESULTS_BUCKET, resultKey(path)) } catch (_error) { /* cached analysis is best-effort */ }
+    await s3.send(new DeleteObjectCommand({ Bucket: PHOTOS_BUCKET, Key: path }))
+    try {
+        await s3.send(new DeleteObjectCommand({ Bucket: RESULTS_BUCKET, Key: resultKey(path) }))
+    } catch (_error) {
+        /* cached analysis is best-effort */
+    }
 }
 
 export function resultKey(path: string) {
@@ -127,11 +175,11 @@ export function resultKey(path: string) {
 export async function getCachedResult(path: string): Promise<unknown | null> {
     const s3 = storage()
     try {
-        const stat = await s3.statObject(PHOTOS_BUCKET, path)
-        if (metaField(stat.metaData, "analyzed") === "true") {
-            const rawAttendees = metaField(stat.metaData, "total_attendees")
-            const rawHands = metaField(stat.metaData, "raised_hands")
-            const rawCaption = metaField(stat.metaData, "caption")
+        const head = await s3.send(new HeadObjectCommand({ Bucket: PHOTOS_BUCKET, Key: path }))
+        if (metaField(head.Metadata, "analyzed") === "true") {
+            const rawAttendees = metaField(head.Metadata, "total_attendees")
+            const rawHands = metaField(head.Metadata, "raised_hands")
+            const rawCaption = metaField(head.Metadata, "caption")
             const attendees = rawAttendees !== "" ? Number(rawAttendees) : null
             const hands = rawHands !== "" ? Number(rawHands) : null
             let caption: string | null = null
@@ -149,10 +197,8 @@ export async function getCachedResult(path: string): Promise<unknown | null> {
         /* fall back to results bucket */
     }
     try {
-        const stream = await s3.getObject(RESULTS_BUCKET, resultKey(path))
-        const chunks: Buffer[] = []
-        for await (const chunk of stream) chunks.push(chunk as Buffer)
-        return JSON.parse(Buffer.concat(chunks).toString("utf8"))
+        const response = await s3.send(new GetObjectCommand({ Bucket: RESULTS_BUCKET, Key: resultKey(path) }))
+        return JSON.parse((await bodyBytes(response.Body)).toString("utf8"))
     } catch (_error) {
         return null
     }
@@ -162,40 +208,51 @@ export async function putCachedResult(path: string, analysis: unknown) {
     const s3 = storage()
     await ensureBuckets()
     const bytes = Buffer.from(JSON.stringify(analysis), "utf8")
-    await s3.putObject(RESULTS_BUCKET, resultKey(path), bytes, bytes.length, { "Content-Type": "application/json" })
+    await s3.send(
+        new PutObjectCommand({
+            Bucket: RESULTS_BUCKET,
+            Key: resultKey(path),
+            Body: bytes,
+            ContentLength: bytes.length,
+            ContentType: "application/json",
+        }),
+    )
 
     try {
         const gps = await photoMeta(path)
         const hasGps = gps.latitude !== null && gps.longitude !== null
         const { attendees, hands, caption } = normalizeAnalysis(analysis)
         const percentage = percentageOf(attendees, hands)
-        if (typeof s3.copyObject === "function" && Minio.CopySourceOptions && Minio.CopyDestinationOptions) {
-            await s3.copyObject(
-                new Minio.CopySourceOptions({ Bucket: PHOTOS_BUCKET, Object: path }),
-                new Minio.CopyDestinationOptions({
-                    Bucket: PHOTOS_BUCKET,
-                    Object: path,
-                    MetadataDirective: "REPLACE",
-                    Headers: { "Content-Type": path.toLowerCase().endsWith(".png") ? "image/png" : "image/jpeg" },
-                    UserMetadata: {
-                        latitude: hasGps ? String(gps.latitude) : "",
-                        longitude: hasGps ? String(gps.longitude) : "",
-                        analyzed: "true",
-                        total_attendees: attendees === null ? "" : String(attendees),
-                        raised_hands: hands === null ? "" : String(hands),
-                        percentage_with_hands_up: percentage === null ? "" : String(percentage),
-                        caption: caption ? encodeURIComponent(caption) : "",
-                    },
-                    UserTags: {
-                        analyzed: "true",
-                        has_gps: hasGps ? "true" : "false",
-                        ...(attendees !== null ? { attendees: String(attendees) } : {}),
-                        ...(hands !== null ? { hands: String(hands) } : {}),
-                    },
-                }),
-            )
-        }
-    } catch (_error) {
-        /* stamping photo object metadata is best-effort alongside RESULTS_BUCKET cache */
+        const tags: Record<string, string> = { analyzed: "true", has_gps: hasGps ? "true" : "false" }
+        if (attendees !== null) tags.attendees = String(attendees)
+        if (hands !== null) tags.hands = String(hands)
+        await s3.send(
+            new CopyObjectCommand({
+                // Copy onto itself: the only portable way to replace an object's
+                // user metadata and tags without re-uploading the bytes.
+                Bucket: PHOTOS_BUCKET,
+                Key: path,
+                CopySource: `${PHOTOS_BUCKET}/${path.split("/").map(encodeURIComponent).join("/")}`,
+                MetadataDirective: "REPLACE",
+                // S3 rejects a Tagging header without its directive: the whole copy
+                // fails, and with it the metadata stamp on the photo.
+                TaggingDirective: "REPLACE",
+                ContentType: contentTypeFor(path),
+                Metadata: {
+                    latitude: hasGps ? String(gps.latitude) : "",
+                    longitude: hasGps ? String(gps.longitude) : "",
+                    analyzed: "true",
+                    total_attendees: attendees === null ? "" : String(attendees),
+                    raised_hands: hands === null ? "" : String(hands),
+                    percentage_with_hands_up: percentage === null ? "" : String(percentage),
+                    caption: caption ? encodeURIComponent(caption) : "",
+                },
+                Tagging: new URLSearchParams(tags).toString(),
+            }),
+        )
+    } catch (error) {
+        // The analysis cache above is the source of truth for the dashboard; a failed
+        // stamp only costs the photo its metadata. Say so rather than hide it.
+        console.error("[crowd] stamping the photo metadata failed", error)
     }
 }
