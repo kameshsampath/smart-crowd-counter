@@ -15,7 +15,7 @@ A local, self-contained AI app: Next.js frontend/API, RustFS (Apache-2.0, single
 | `mise run storage-provision` | Create buckets and the scoped service user |
 | `docker compose up --build -d` | Full stack: web, agent, RustFS, Ollama |
 | `docker compose exec ollama ollama pull qwen2.5vl:7b` | Pull the default vision model |
-| `.\scripts\dev.ps1` / `./scripts/dev.sh` | Run full stack locally without Docker (Windows PowerShell / WSL2 & POSIX) |
+| `./scripts/dev.sh` / `.\scripts\dev.ps1` | Start the whole stack in Docker and pull the vision model on first run (POSIX & WSL2 / Windows PowerShell) |
 
 ## Project Structure
 
@@ -23,7 +23,7 @@ A local, self-contained AI app: Next.js frontend/API, RustFS (Apache-2.0, single
 - `lib/` — server modules: `storage.ts` (S3 client), `analysis.ts` (agent HTTP client), `crowd.ts` (types, validation, prompt pattern), `reset-token.ts` (HMAC retry tokens)
 - `agent/` — Google ADK agent (`src/smart_crowd_counter/`), FastAPI service exposing `POST /analyze` and `GET /health`
 - `mise.toml` — tools, environment and the task contract for the local stack
-- `scripts/` — `dev.ps1` (Windows PowerShell) and `dev.sh` (WSL2/Linux/macOS) one-command local stack launchers, plus `scripts/harness/` sensor bodies
+- `scripts/` — `dev.sh` (WSL2/Linux/macOS) and `dev.ps1` (Windows PowerShell) wrappers that start the compose stack and pull the model, plus `scripts/harness/` sensor bodies
 - `skills/harness/` — agent-only build discipline: phases, sensors, commit rules, storage reference
 - `.harness/phases.toml` — append-only phase ledger, written only by `mise run phase`
 - `components/` — React UI components

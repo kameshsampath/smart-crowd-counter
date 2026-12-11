@@ -17,3 +17,9 @@ id = "A"
 status = "in_progress"
 at = "2026-12-11T00:33:42Z"
 note = "commit 2/5: launchers on RustFS binary"
+
+[[phase]]
+id = "A"
+status = "in_progress"
+at = "2026-12-11T00:38:18Z"
+note = "commit 2/5 follow-up: launchers drive compose, no host binaries"
