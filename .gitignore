@@ -45,11 +45,7 @@ next-env.d.ts
 /test-results/
 /playwright-report/
 __pycache__/
-minio.license
-minio.exe
-mc.exe
-.minio-data/
-.bin/
+.rustfs-data/
 .aws/
 .venv
 .vscode

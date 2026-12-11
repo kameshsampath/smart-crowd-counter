@@ -47,3 +47,9 @@ id = "A"
 status = "in_progress"
 at = "2026-12-11T11:13:18Z"
 note = "commit 3 prep: guard exempts the agent skill docs"
+
+[[phase]]
+id = "A"
+status = "in_progress"
+at = "2026-12-11T11:13:36Z"
+note = "commit 3/5: example env and ignore files on RustFS"
