@@ -41,7 +41,7 @@ Co-Authored-By: Mistral Vibe <vibe@mistral.ai>
 
 ## Handoff
 
-Every commit updates `work/BUILDLOG.md` (status, next step, verified, not run). A fresh session reads that file, not the chat history.
+Every commit keeps `work/BUILDLOG.md` current (status, next step, verified, not run). A fresh session reads that file first, not the chat history. It is untracked by design, so the commit cannot carry it.
 
 ## Anti-patterns
 
