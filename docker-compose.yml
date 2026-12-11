@@ -66,15 +66,15 @@ services:
     environment:
       # The vision model runs on the host, not in a container: Docker gets no GPU
       # on macOS and needs device reservations on Linux and Windows, and a 7B model
-      # has to fit inside the Docker VM on a 16 GB machine. Native LM Studio and
-      # Ollama both use Metal or CUDA without any of that. The COMPOSE_*_URL
+      # has to fit inside the Docker VM on a 16 GB machine. Native Ollama and
+      # LM Studio both use Metal or CUDA without any of that. The COMPOSE_*_URL
       # variables exist because `localhost` here is the container, not the host.
-      LLM_PROVIDER: ${LLM_PROVIDER:-lmstudio}
-      LMSTUDIO_BASE_URL: ${COMPOSE_LMSTUDIO_URL:-http://host.docker.internal:1234/v1}
-      LMSTUDIO_API_KEY: ${LMSTUDIO_API_KEY:-lm-studio}
+      LLM_PROVIDER: ${LLM_PROVIDER:-ollama}
       OLLAMA_BASE_URL: ${COMPOSE_OLLAMA_URL:-http://host.docker.internal:11434}
       OLLAMA_API_BASE: ${COMPOSE_OLLAMA_URL:-http://host.docker.internal:11434}
       AGENT_MODEL: ${AGENT_MODEL:-qwen2.5vl:7b}
+      LMSTUDIO_BASE_URL: ${COMPOSE_LMSTUDIO_URL:-http://host.docker.internal:1234/v1}
+      LMSTUDIO_API_KEY: ${LMSTUDIO_API_KEY:-lm-studio}
       S3_ENDPOINT: rustfs:9000
       # Root credentials by default so a bare `docker compose up` works. For the
       # scoped user, run `mise run storage-iam` and set S3_APP_USER/S3_APP_SECRET.
