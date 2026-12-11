@@ -10,10 +10,12 @@ A local, self-contained AI app: Next.js frontend/API, RustFS (Apache-2.0, single
 | `npm run dev` | Run Next.js dev server |
 | `npm test` | Run vitest tests |
 | `npm run build` | Production build |
-| `mise run verify` | Sensors: no-MinIO guard, doc budgets, shellcheck, typecheck, tests |
+| `mise run verify` | Sensors: S3-only guard, doc budgets, shellcheck, typecheck, tests |
+| `mise run env-check` | Toolchain, storage settings, and `lms ls`/`lms ps`/`lms server status` for the default provider; exits non-zero when not ready |
 | `mise run storage-up` | Start RustFS alone (S3 :9000, console :9001) |
 | `mise run storage-provision` | Create buckets and the scoped service user |
-| `mise run images-build` | Build the local web and agent images (`docker compose build`) |
+| `mise run images-build` | Build the web and agent images, tagged `$DOCKERHUB_USER/smart-crowd-counter-*:$IMAGE_TAG` |
+| `mise run images-push` | Build and push both images to Docker Hub (`docker login` first) |
 | `docker compose up --build -d` | Full stack in Docker: web, agent, RustFS (the model server stays on the host) |
 | `lms get qwen/qwen2.5-vl-7b` | Download the model for the default `lmstudio` provider; `lms server start` serves it on :1234 (`ollama pull qwen2.5vl:7b` for the `ollama` provider) |
 | `./scripts/dev.sh` / `.\scripts\dev.ps1` | Start the whole stack in Docker, warning when the model server or model is missing (POSIX & WSL2 / Windows PowerShell) |
@@ -37,11 +39,16 @@ A local, self-contained AI app: Next.js frontend/API, RustFS (Apache-2.0, single
 - Photos live in the `snaps` bucket; analysis results are cached as JSON in the `analysis` bucket keyed by photo path.
 - GPS is stored as S3 object metadata at upload time, so any S3-compatible store keeps the map working.
 - The ADK agent reaches the host model through LiteLLM. `LLM_PROVIDER` selects `lmstudio` (OpenAI API on :1234, `lm_studio/<model>`, the default) or `ollama` (:11434, `ollama_chat/<model>`), and `AGENT_MODEL` is the model id inside that runtime, so the two providers use different id formats: LM Studio catalog ids from `lms ls`, Ollama tags. `.env.example` is the single place the defaults live: the launchers read it and then apply `.env` overrides, so do not repeat model ids or base URLs in scripts.
-- Storage code must only use the S3 API, so RustFS, MinIO and AWS remain interchangeable. The `minio` client packages (npm, PyPI) are Apache-2.0 and stay until an optional SDK swap.
+- Storage code uses the S3 API only, through `@aws-sdk/client-s3` (web) and `boto3` (agent), so RustFS, SeaweedFS and AWS stay interchangeable. `mise run check-s3-only` bans vendor-specific server, CLI, license and SDK references in code, config and lockfiles; only `skills/` and `scripts/harness/` may narrate the migration.
+- Both clients set path-style addressing and send checksums only when required, because the local server supports neither virtual-hosted bucket URLs nor flexible checksums. Do not remove either setting.
 - In docker compose, `storage-init` creates the `snaps`/`analysis` buckets with the AWS CLI and the app runs on the root credentials so a bare `docker compose up` works. For a scoped user, run `mise run storage-iam` and set `S3_APP_USER`/`S3_APP_SECRET`: the AWS CLI cannot create RustFS users, that lives on the RustFS admin API.
 
 ## Notes
 
+- Documentation uses GitHub admonitions for asides, never bold prose or a stray
+  "Note:" line: `> [!NOTE]` for background, `> [!TIP]` for a shortcut, `> [!IMPORTANT]`
+  for a step that breaks the app when skipped, `> [!WARNING]` for something a user
+  cannot undo. `README.md` and `data/README.md` both follow this.
 - `next.config.mjs` pins `turbopack.root` and `outputFileTracingRoot` to the app directory; do not remove these pins when changing config.
 - Local vision models are rough at crowd counting; keep the "estimates, not attendance records" framing in user-facing copy.
 

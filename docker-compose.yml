@@ -63,6 +63,9 @@ services:
 
   agent:
     build: ./agent
+    # Tagged for Docker Hub so `docker compose push` works; override with
+    # DOCKERHUB_USER / IMAGE_TAG (mise.toml sets both).
+    image: ${DOCKERHUB_USER:-kameshsampath}/smart-crowd-counter-agent:${IMAGE_TAG:-latest}
     environment:
       # The vision model runs on the host, not in a container: Docker gets no GPU
       # on macOS and needs device reservations on Linux and Windows, and a 7B model
@@ -93,6 +96,7 @@ services:
 
   web:
     build: .
+    image: ${DOCKERHUB_USER:-kameshsampath}/smart-crowd-counter-web:${IMAGE_TAG:-latest}
     environment:
       S3_ENDPOINT: rustfs:9000
       S3_ACCESS_KEY: ${S3_ACCESS_KEY:-rustfsadmin}
