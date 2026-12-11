@@ -71,3 +71,9 @@ id = "A"
 status = "complete"
 at = "2026-12-11T11:22:17Z"
 note = "compose up, upload+GPS, scoped user, real LM Studio inference verified"
+
+[[phase]]
+id = "A"
+status = "complete"
+at = "2026-12-11T12:38:32Z"
+note = "review follow-up: ollama default, launchers read .env.example, mise images-build, docs"

@@ -1,6 +1,6 @@
 # Smart Crowd Counter
 
-A local, self-contained AI app: Next.js frontend/API, RustFS (Apache-2.0, single node) object storage, a Google ADK Python agent, and a local vision model served by LM Studio or Ollama. No cloud account, no license file; any S3-compatible store works through the same S3 API.
+A local, self-contained AI app: Next.js frontend/API, RustFS (Apache-2.0, single node) object storage, a Google ADK Python agent, and a local vision model served by Ollama (the default) or LM Studio. No cloud account, no license file; any S3-compatible store works through the same S3 API.
 
 ## Commands
 
@@ -13,9 +13,10 @@ A local, self-contained AI app: Next.js frontend/API, RustFS (Apache-2.0, single
 | `mise run verify` | Sensors: no-MinIO guard, doc budgets, shellcheck, typecheck, tests |
 | `mise run storage-up` | Start RustFS alone (S3 :9000, console :9001) |
 | `mise run storage-provision` | Create buckets and the scoped service user |
+| `mise run images-build` | Build the local web and agent images (`docker compose build`) |
 | `docker compose up --build -d` | Full stack in Docker: web, agent, RustFS (the model server stays on the host) |
-| `ollama pull qwen2.5vl:7b` | Pull the model for the `ollama` provider; LM Studio loads models from its UI |
-| `./scripts/dev.sh` / `.\scripts\dev.ps1` | Start the whole stack in Docker and pull the vision model on first run (POSIX & WSL2 / Windows PowerShell) |
+| `ollama pull qwen2.5vl:7b` | Pull the model for the default `ollama` provider; LM Studio loads models from its UI |
+| `./scripts/dev.sh` / `.\scripts\dev.ps1` | Start the whole stack in Docker, warning when the model server or model is missing (POSIX & WSL2 / Windows PowerShell) |
 
 ## Project Structure
 
@@ -23,7 +24,7 @@ A local, self-contained AI app: Next.js frontend/API, RustFS (Apache-2.0, single
 - `lib/` — server modules: `storage.ts` (S3 client), `analysis.ts` (agent HTTP client), `crowd.ts` (types, validation, prompt pattern), `reset-token.ts` (HMAC retry tokens)
 - `agent/` — Google ADK agent (`src/smart_crowd_counter/`), FastAPI service exposing `POST /analyze` and `GET /health`
 - `mise.toml` — tools, environment and the task contract for the local stack
-- `scripts/` — `dev.sh` (WSL2/Linux/macOS) and `dev.ps1` (Windows PowerShell) wrappers that start the compose stack and pull the model, plus `scripts/harness/` sensor bodies
+- `scripts/` — `dev.sh` (WSL2/Linux/macOS) and `dev.ps1` (Windows PowerShell) wrappers that start the compose stack and warn when the model server is unreachable, plus `scripts/harness/` sensor bodies
 - `skills/harness/` — agent-only build discipline: phases, sensors, commit rules, storage reference
 - `.harness/phases.toml` — append-only phase ledger, written only by `mise run phase`
 - `components/` — React UI components
@@ -35,7 +36,7 @@ A local, self-contained AI app: Next.js frontend/API, RustFS (Apache-2.0, single
 - Configuration comes from plain environment variables (see `.env.example`); the app never reads credential files.
 - Photos live in the `snaps` bucket; analysis results are cached as JSON in the `analysis` bucket keyed by photo path.
 - GPS is stored as S3 object metadata at upload time, so any S3-compatible store keeps the map working.
-- The ADK agent reaches the host model through LiteLLM. `LLM_PROVIDER` selects `lmstudio` (OpenAI API on :1234, `lm_studio/<model>`) or `ollama` (:11434, `ollama_chat/<model>`), and `AGENT_MODEL` is the model id inside that runtime, so the two providers use different id formats.
+- The ADK agent reaches the host model through LiteLLM. `LLM_PROVIDER` selects `ollama` (:11434, `ollama_chat/<model>`, the default) or `lmstudio` (OpenAI API on :1234, `lm_studio/<model>`), and `AGENT_MODEL` is the model id inside that runtime, so the two providers use different id formats. `.env.example` is the single place the defaults live: the launchers read it and then apply `.env` overrides, so do not repeat model ids or base URLs in scripts.
 - Storage code must only use the S3 API, so RustFS, MinIO and AWS remain interchangeable. The `minio` client packages (npm, PyPI) are Apache-2.0 and stay until an optional SDK swap.
 - In docker compose, `storage-init` creates the `snaps`/`analysis` buckets with the AWS CLI and the app runs on the root credentials so a bare `docker compose up` works. For a scoped user, run `mise run storage-iam` and set `S3_APP_USER`/`S3_APP_SECRET`: the AWS CLI cannot create RustFS users, that lives on the RustFS admin API.
 
