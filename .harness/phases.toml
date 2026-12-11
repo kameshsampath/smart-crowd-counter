@@ -23,3 +23,9 @@ id = "A"
 status = "in_progress"
 at = "2026-12-11T00:38:18Z"
 note = "commit 2/5 follow-up: launchers drive compose, no host binaries"
+
+[[phase]]
+id = "A"
+status = "in_progress"
+at = "2026-12-11T00:41:58Z"
+note = "commit 2/5 follow-up: Ollama on the host, not in compose"

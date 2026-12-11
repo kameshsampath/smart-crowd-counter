@@ -13,8 +13,8 @@ A local, self-contained AI app: Next.js frontend/API, RustFS (Apache-2.0, single
 | `mise run verify` | Sensors: no-MinIO guard, doc budgets, shellcheck, typecheck, tests |
 | `mise run storage-up` | Start RustFS alone (S3 :9000, console :9001) |
 | `mise run storage-provision` | Create buckets and the scoped service user |
-| `docker compose up --build -d` | Full stack: web, agent, RustFS, Ollama |
-| `docker compose exec ollama ollama pull qwen2.5vl:7b` | Pull the default vision model |
+| `docker compose up --build -d` | Full stack in Docker: web, agent, RustFS (Ollama stays on the host) |
+| `ollama pull qwen2.5vl:7b` | Pull the default vision model into host Ollama |
 | `./scripts/dev.sh` / `.\scripts\dev.ps1` | Start the whole stack in Docker and pull the vision model on first run (POSIX & WSL2 / Windows PowerShell) |
 
 ## Project Structure

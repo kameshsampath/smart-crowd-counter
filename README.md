@@ -47,7 +47,7 @@ Open http://localhost:3000 and upload a photo.
 | Agent health | http://localhost:8000/health |
 | AIStor console | http://localhost:9001 (`minioadmin` / `minioadmin`) |
 
-GPU: AIStor does not use a GPU. Object storage is CPU and I/O bound, so a GPU machine gains nothing there. The GPU matters for Ollama. When Ollama runs on the host (the launcher scripts above), its native Windows, Linux, and macOS builds use an NVIDIA GPU (CUDA) or Apple Metal automatically; run `ollama ps` to see the GPU share. In Docker, enable GPU access in Docker Desktop (WSL2 backend) and uncomment the `deploy.resources.reservations` block on the `ollama` service in `docker-compose.yml`.
+GPU: AIStor does not use a GPU. Object storage is CPU and I/O bound, so a GPU machine gains nothing there. The GPU matters for Ollama. When Ollama runs on the host (the launcher scripts above), its native Windows, Linux, and macOS builds use an NVIDIA GPU (CUDA) or Apple Metal automatically; run `ollama ps` to see the GPU share. Ollama is deliberately not a compose service: Docker Desktop cannot pass a GPU through on macOS, Linux and Windows need `deploy.resources.reservations` plus a matching driver, and on a 16 GB machine a 7B model has to fit inside the Docker VM.
 
 ### Manual local setup
 
@@ -59,9 +59,9 @@ If you prefer to start each service yourself:
 3. Start the agent: `cd agent && uv sync && uv run smart-crowd-counter-agent` with `OLLAMA_BASE_URL` and `AGENT_MODEL` set.
 4. Start the web app: `npm ci && npm run dev` with `S3_ENDPOINT`, `S3_ACCESS_KEY`, `S3_SECRET_KEY`, and `AGENT_URL` set. See `.env.example`.
 
-## Run with Docker (needs 16 GB RAM for Docker)
+## Run with Docker
 
-Use Docker only if you can give Docker 16 GB of RAM. On Windows, use Docker Desktop with the WSL2 backend and set the VM memory in `%USERPROFILE%\.wslconfig`:
+Docker runs the web app, the agent and the object store; the model stays on the host, so a few GB of VM memory is enough. On Windows, use Docker Desktop with the WSL2 backend and set the VM memory in `%USERPROFILE%\.wslconfig`:
 
 ```ini
 [wsl2]
@@ -76,12 +76,11 @@ Then run `wsl --shutdown` to apply. Defaults are fine on Linux and macOS.
 git clone https://github.com/kameshsampath/smart-crowd-counter.git
 cd smart-crowd-counter
 docker compose up --build -d
-docker compose exec ollama ollama pull qwen2.5vl:7b   # once, ~5 GB
 ```
 
 The `aistor-init` job waits for AIStor, creates the `snaps` and `analysis` buckets, and provisions the `crowd-counter` service user. The web app uses that user, not the root credentials.
 
-To run Ollama on the host instead of in a container, set `COMPOSE_OLLAMA_URL=http://host.docker.internal:11434` in `.env`. The agent resolves `host.docker.internal` through the `host-gateway` mapping (built in on Windows and macOS, declared for Linux in `docker-compose.yml`).
+The stack in Docker is the web app, the agent and the object store. Ollama stays on the host: the agent reaches it at `http://host.docker.internal:11434` by default, resolved through the `host-gateway` mapping (built in on Windows and macOS, declared for Linux in `docker-compose.yml`). Set `COMPOSE_OLLAMA_URL` to point it at a different address.
 
 No AIStor license yet? Point `S3_ENDPOINT` at any S3-compatible store, for example community MinIO. The app only uses the S3 API.
 

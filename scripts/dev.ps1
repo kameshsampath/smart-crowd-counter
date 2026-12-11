@@ -33,32 +33,37 @@ if ($LASTEXITCODE -ne 0) {
     throw "The Docker Compose v2 plugin is required ('docker compose', not 'docker-compose')."
 }
 
-# 3. Start Ollama alone so the vision model can be pulled before the agent needs
-# it. The model lives in the ollama-models volume, not in the image.
-& docker compose up -d ollama
-if ($LASTEXITCODE -ne 0) { throw "Failed to start the ollama container." }
-
+# 3. Ollama runs on the host, not in compose: containers get no GPU on macOS and
+# need device reservations elsewhere, and the model has to fit inside the Docker
+# VM. Warn rather than fail, so storage and the UI still come up.
 $ErrorActionPreference = "Continue"
-$listing = & docker compose exec -T ollama ollama list 2>$null
-if ($LASTEXITCODE -ne 0) { throw "Failed to list the models in the ollama container." }
+$ollamaReachable = $false
+$hasModel = $false
+try {
+    $tags = Invoke-RestMethod -Uri "http://localhost:11434/api/tags" -TimeoutSec 3
+    $ollamaReachable = $true
+    $hasModel = @($tags.models | ForEach-Object { $_.name }) -contains $AgentModel
+} catch {
+    $ollamaReachable = $false
+}
 $ErrorActionPreference = "Stop"
 
-$pulled = $listing |
-    Where-Object { $_ -match "\S" } |
-    Select-Object -Skip 1 |
-    ForEach-Object { ($_ -split "\s+")[0] }
-if ($pulled -contains $AgentModel) {
-    Write-Host "[dev] Model $AgentModel already pulled" -ForegroundColor Cyan
+if ($hasModel) {
+    Write-Host "[dev] Host Ollama has $AgentModel" -ForegroundColor Cyan
 } else {
-    Write-Host "[dev] Pulling $AgentModel into the ollama container (several GB, first run only)..." -ForegroundColor Cyan
-    & docker compose exec -T ollama ollama pull $AgentModel
-    if ($LASTEXITCODE -ne 0) { throw "Failed to pull $AgentModel." }
+    if ($ollamaReachable) {
+        Write-Warning "Host Ollama on :11434 does not have $AgentModel. Pull it with: ollama pull $AgentModel"
+    } else {
+        Write-Warning "Host Ollama on :11434 is not reachable."
+        Write-Warning "  Start Ollama (https://ollama.com/download), then: ollama pull $AgentModel"
+    }
+    Write-Warning "  Analysis fails until then; the rest of the stack still runs."
 }
 
 # 4. Bring up the rest. compose waits for the RustFS healthcheck and for
 # storage-init to create the buckets before starting the agent and the web app.
 Write-Host "[dev] Starting the stack: web http://localhost:3000, agent :8000, RustFS :9000 (console :9001)" -ForegroundColor Green
-Write-Host "[dev] Ctrl+C stops the containers; data stays in the rustfs-data and ollama-models volumes."
+Write-Host "[dev] Ctrl+C stops the containers; data stays in the rustfs-data volume."
 & docker compose up --build
 $status = $LASTEXITCODE
 

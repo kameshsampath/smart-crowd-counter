@@ -28,21 +28,21 @@ if ! docker compose version >/dev/null 2>&1; then
   exit 1
 fi
 
-# 3. Start Ollama alone so the vision model can be pulled before the agent needs
-# it. The model lives in the ollama-models volume, not in the image.
-docker compose up -d ollama
-
-if docker compose exec -T ollama ollama list | awk 'NR>1 {print $1}' | grep -qx "$AGENT_MODEL"; then
-  echo "[dev] Model $AGENT_MODEL already pulled"
+# 3. Ollama runs on the host, not in compose: containers get no GPU on macOS and
+# need device reservations elsewhere, and the model has to fit inside the Docker
+# VM. Warn rather than fail, so storage and the UI still come up.
+if curl -fsS --max-time 3 "http://localhost:11434/api/tags" 2>/dev/null | grep -q "\"$AGENT_MODEL\""; then
+  echo "[dev] Host Ollama has $AGENT_MODEL"
 else
-  echo "[dev] Pulling $AGENT_MODEL into the ollama container (several GB, first run only)..."
-  docker compose exec -T ollama ollama pull "$AGENT_MODEL"
+  echo "[dev] Host Ollama on :11434 is not reachable, or $AGENT_MODEL is not pulled." >&2
+  echo "[dev]   Start Ollama (https://ollama.com/download), then: ollama pull $AGENT_MODEL" >&2
+  echo "[dev]   Analysis fails until then; the rest of the stack still runs." >&2
 fi
 
 # 4. Bring up the rest. compose waits for the RustFS healthcheck and for
 # storage-init to create the buckets before starting the agent and the web app.
 echo "[dev] Starting the stack: web http://localhost:3000, agent :8000, RustFS :9000 (console :9001)"
-echo "[dev] Ctrl+C stops the containers; data stays in the rustfs-data and ollama-models volumes."
+echo "[dev] Ctrl+C stops the containers; data stays in the rustfs-data volume."
 status=0
 docker compose up --build || status=$?
 

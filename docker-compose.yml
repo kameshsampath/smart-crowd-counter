@@ -61,26 +61,15 @@ services:
         done
         echo "storage-init: buckets $$PHOTOS_BUCKET and $$RESULTS_BUCKET ready"
 
-  ollama:
-    image: ollama/ollama:latest
-    # GPU passthrough for Ollama (NVIDIA, Docker Desktop with WSL2 backend and GPU access enabled):
-    # deploy:
-    #   resources:
-    #     reservations:
-    #       devices:
-    #         - driver: nvidia
-    #           count: all
-    #           capabilities: [gpu]
-    ports:
-      - "11434:11434"
-    volumes:
-      - ollama-models:/root/.ollama
-
   agent:
     build: ./agent
     environment:
-      OLLAMA_BASE_URL: ${COMPOSE_OLLAMA_URL:-http://ollama:11434}
-      OLLAMA_API_BASE: ${COMPOSE_OLLAMA_URL:-http://ollama:11434}
+      # Ollama runs on the host, not in a container: Docker gets no GPU on macOS
+      # and needs device reservations on Linux and Windows, and a 7B model has to
+      # fit inside the Docker VM on a 16 GB machine. Native builds use Metal or
+      # CUDA without any of that. Override COMPOSE_OLLAMA_URL to point elsewhere.
+      OLLAMA_BASE_URL: ${COMPOSE_OLLAMA_URL:-http://host.docker.internal:11434}
+      OLLAMA_API_BASE: ${COMPOSE_OLLAMA_URL:-http://host.docker.internal:11434}
       AGENT_MODEL: ${AGENT_MODEL:-qwen2.5vl:7b}
       S3_ENDPOINT: rustfs:9000
       # Root credentials by default so a bare `docker compose up` works. For the
@@ -95,8 +84,6 @@ services:
     extra_hosts:
       - "host.docker.internal:host-gateway"
     depends_on:
-      ollama:
-        condition: service_started
       storage-init:
         condition: service_completed_successfully
 
@@ -124,4 +111,3 @@ services:
 
 volumes:
   rustfs-data:
-  ollama-models:
