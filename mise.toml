@@ -20,6 +20,12 @@ S3_APP_SECRET = "crowd-counter-dev-secret"
 
 # --- Agent / web
 AGENT_URL = "http://localhost:8000"
+# The vision model runs on the host: `lmstudio` (OpenAI-compatible server) or
+# `ollama`. In compose the same values arrive via COMPOSE_LMSTUDIO_URL /
+# COMPOSE_OLLAMA_URL, because localhost inside a container is the container.
+LLM_PROVIDER = "lmstudio"
+LMSTUDIO_BASE_URL = "http://localhost:1234/v1"
+LMSTUDIO_API_KEY = "lm-studio"
 AGENT_MODEL = "qwen2.5vl:7b"
 OLLAMA_BASE_URL = "http://localhost:11434"
 RESET_SECRET = "local-dev-reset-secret"

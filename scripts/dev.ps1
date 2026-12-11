@@ -33,30 +33,52 @@ if ($LASTEXITCODE -ne 0) {
     throw "The Docker Compose v2 plugin is required ('docker compose', not 'docker-compose')."
 }
 
-# 3. Ollama runs on the host, not in compose: containers get no GPU on macOS and
-# need device reservations elsewhere, and the model has to fit inside the Docker
-# VM. Warn rather than fail, so storage and the UI still come up.
+# 3. The vision model runs on the host, not in compose: containers get no GPU on
+# macOS and need device reservations elsewhere, and the model has to fit inside
+# the Docker VM. Warn rather than fail, so storage and the UI still come up.
+$LlmProvider = if ($env:LLM_PROVIDER) { $env:LLM_PROVIDER } else { "lmstudio" }
+switch ($LlmProvider) {
+    "lmstudio" {
+        $LlmUrl = if ($env:LMSTUDIO_BASE_URL) { $env:LMSTUDIO_BASE_URL } else { "http://localhost:1234/v1" }
+        $LlmList = "$LlmUrl/models"
+        $LlmHint = "Start LM Studio, load a vision model, then set AGENT_MODEL to its id (Local Server tab)."
+    }
+    "ollama" {
+        $LlmUrl = if ($env:OLLAMA_BASE_URL) { $env:OLLAMA_BASE_URL } else { "http://localhost:11434" }
+        $LlmList = "$LlmUrl/api/tags"
+        $LlmHint = "Start Ollama (https://ollama.com/download), then: ollama pull $AgentModel"
+    }
+    default {
+        throw "LLM_PROVIDER must be 'lmstudio' or 'ollama', got '$LlmProvider'."
+    }
+}
+
 $ErrorActionPreference = "Continue"
-$ollamaReachable = $false
+$llmReachable = $false
 $hasModel = $false
 try {
-    $tags = Invoke-RestMethod -Uri "http://localhost:11434/api/tags" -TimeoutSec 3
-    $ollamaReachable = $true
-    $hasModel = @($tags.models | ForEach-Object { $_.name }) -contains $AgentModel
+    $listing = Invoke-RestMethod -Uri $LlmList -TimeoutSec 3
+    $llmReachable = $true
+    if ($LlmProvider -eq "lmstudio") {
+        $ids = @($listing.data | ForEach-Object { $_.id })
+    } else {
+        $ids = @($listing.models | ForEach-Object { $_.name })
+    }
+    $hasModel = ($ids -join "`n") -match [regex]::Escape($AgentModel)
 } catch {
-    $ollamaReachable = $false
+    $llmReachable = $false
 }
 $ErrorActionPreference = "Stop"
 
 if ($hasModel) {
-    Write-Host "[dev] Host Ollama has $AgentModel" -ForegroundColor Cyan
+    Write-Host "[dev] $LlmProvider at $LlmUrl has $AgentModel" -ForegroundColor Cyan
 } else {
-    if ($ollamaReachable) {
-        Write-Warning "Host Ollama on :11434 does not have $AgentModel. Pull it with: ollama pull $AgentModel"
+    if ($llmReachable) {
+        Write-Warning "$LlmProvider at $LlmUrl has no model '$AgentModel'."
     } else {
-        Write-Warning "Host Ollama on :11434 is not reachable."
-        Write-Warning "  Start Ollama (https://ollama.com/download), then: ollama pull $AgentModel"
+        Write-Warning "$LlmProvider is not reachable at $LlmUrl."
     }
+    Write-Warning "  $LlmHint"
     Write-Warning "  Analysis fails until then; the rest of the stack still runs."
 }
 

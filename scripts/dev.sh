@@ -28,14 +28,32 @@ if ! docker compose version >/dev/null 2>&1; then
   exit 1
 fi
 
-# 3. Ollama runs on the host, not in compose: containers get no GPU on macOS and
-# need device reservations elsewhere, and the model has to fit inside the Docker
-# VM. Warn rather than fail, so storage and the UI still come up.
-if curl -fsS --max-time 3 "http://localhost:11434/api/tags" 2>/dev/null | grep -q "\"$AGENT_MODEL\""; then
-  echo "[dev] Host Ollama has $AGENT_MODEL"
+# 3. The vision model runs on the host, not in compose: containers get no GPU on
+# macOS and need device reservations elsewhere, and the model has to fit inside
+# the Docker VM. Warn rather than fail, so storage and the UI still come up.
+LLM_PROVIDER="${LLM_PROVIDER:-lmstudio}"
+case "$LLM_PROVIDER" in
+  lmstudio)
+    LLM_URL="${LMSTUDIO_BASE_URL:-http://localhost:1234/v1}"
+    LLM_LIST="$LLM_URL/models"
+    LLM_HINT="Start LM Studio, load a vision model, then set AGENT_MODEL to its id (Local Server tab)."
+    ;;
+  ollama)
+    LLM_URL="${OLLAMA_BASE_URL:-http://localhost:11434}"
+    LLM_LIST="$LLM_URL/api/tags"
+    LLM_HINT="Start Ollama (https://ollama.com/download), then: ollama pull $AGENT_MODEL"
+    ;;
+  *)
+    echo "[dev] LLM_PROVIDER must be 'lmstudio' or 'ollama', got '$LLM_PROVIDER'." >&2
+    exit 1
+    ;;
+esac
+
+if curl -fsS --max-time 3 "$LLM_LIST" 2>/dev/null | grep -qF "$AGENT_MODEL"; then
+  echo "[dev] $LLM_PROVIDER at $LLM_URL has $AGENT_MODEL"
 else
-  echo "[dev] Host Ollama on :11434 is not reachable, or $AGENT_MODEL is not pulled." >&2
-  echo "[dev]   Start Ollama (https://ollama.com/download), then: ollama pull $AGENT_MODEL" >&2
+  echo "[dev] $LLM_PROVIDER is not reachable at $LLM_URL, or it has no model '$AGENT_MODEL'." >&2
+  echo "[dev]   $LLM_HINT" >&2
   echo "[dev]   Analysis fails until then; the rest of the stack still runs." >&2
 fi
 

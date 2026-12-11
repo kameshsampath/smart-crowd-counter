@@ -7,7 +7,7 @@
 ![React](https://img.shields.io/badge/React-19-61DAFB?logo=react)
 [![Docker](https://img.shields.io/badge/docker-compose-2496ED?logo=docker)](docker-compose.yml)
 
-Upload conference session photos and get estimates of attendee count, raised hands, and a caption for each photo. Everything runs on your own machine: a Google ADK agent calls a local Ollama vision model, and photos are stored in MinIO AIStor. An optional map shows where each photo was taken, using EXIF GPS.
+Upload conference session photos and get estimates of attendee count, raised hands, and a caption for each photo. Everything runs on your own machine: a Google ADK agent calls a local vision model through LM Studio or Ollama, and photos are stored in RustFS. An optional map shows where each photo was taken, using EXIF GPS.
 
 ## Run locally (recommended)
 
@@ -16,11 +16,13 @@ Use the launcher scripts. They suit machines with less RAM than Docker needs, be
 Prerequisites:
 
 - A free single-node AIStor license saved as `minio.license` in the repo root. Get it from the [MinIO pricing page](https://min.io/pricing) (free tier).
-- [Ollama](https://ollama.com/) installed, with one vision model pulled:
+- A local model server, either [LM Studio](https://lmstudio.ai/) (the default: start its local server and load a vision model) or [Ollama](https://ollama.com/):
 
   ```sh
   ollama pull qwen2.5vl:7b   # ~5 GB. Use qwen2.5vl:3b on low-RAM machines (~3.5 GB)
   ```
+
+  Set `LLM_PROVIDER=lmstudio` (default) or `LLM_PROVIDER=ollama`, and point `AGENT_MODEL` at the model id that runtime reports: LM Studio uses its own ids such as `qwen2.5-vl-7b-instruct`, Ollama uses tags such as `qwen2.5vl:7b`.
 
 - [uv](https://docs.astral.sh/uv/) and Node.js 24 LTS (v24.14.1, pinned in `.nvmrc`; `package.json` enforces `>=24.14.1`).
 
@@ -47,7 +49,7 @@ Open http://localhost:3000 and upload a photo.
 | Agent health | http://localhost:8000/health |
 | AIStor console | http://localhost:9001 (`minioadmin` / `minioadmin`) |
 
-GPU: AIStor does not use a GPU. Object storage is CPU and I/O bound, so a GPU machine gains nothing there. The GPU matters for Ollama. When Ollama runs on the host (the launcher scripts above), its native Windows, Linux, and macOS builds use an NVIDIA GPU (CUDA) or Apple Metal automatically; run `ollama ps` to see the GPU share. Ollama is deliberately not a compose service: Docker Desktop cannot pass a GPU through on macOS, Linux and Windows need `deploy.resources.reservations` plus a matching driver, and on a 16 GB machine a 7B model has to fit inside the Docker VM.
+GPU: AIStor does not use a GPU. Object storage is CPU and I/O bound, so a GPU machine gains nothing there. The GPU matters for the model server. When LM Studio or Ollama runs on the host, its native Windows, Linux, and macOS build uses an NVIDIA GPU (CUDA) or Apple Metal automatically; LM Studio shows GPU offload per layer, and `ollama ps` shows the share. The model server is deliberately not a compose service: Docker Desktop cannot pass a GPU through on macOS, Linux and Windows need `deploy.resources.reservations` plus a matching driver, and on a 16 GB machine a 7B model has to fit inside the Docker VM.
 
 ### Manual local setup
 

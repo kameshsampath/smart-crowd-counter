@@ -1,9 +1,12 @@
 """Smart Crowd Counter analysis agent.
 
 A Google ADK (Agent Development Kit) agent that fetches conference
-photos from MinIO AIStor, downscales an in-memory copy so vision token
-counts stay compact, runs a local Ollama vision model, and returns
+photos from RustFS, downscales an in-memory copy so vision token
+counts stay compact, runs a local vision model, and returns
 structured crowd estimates.
+
+The runtime is selected by `LLM_PROVIDER`: `lmstudio` (LM Studio's
+OpenAI-compatible server) or `ollama`.
 """
 
 import base64
@@ -27,11 +30,15 @@ from google.adk.runners import InMemoryRunner
 
 logger = logging.getLogger(__name__)
 
-OLLAMA_BASE_URL = os.environ.get("OLLAMA_BASE_URL", "http://localhost:11434")
-os.environ.setdefault("OLLAMA_API_BASE", OLLAMA_BASE_URL)
+LLM_PROVIDER = os.environ.get("LLM_PROVIDER", "lmstudio").strip().lower()
 AGENT_MODEL = os.environ.get("AGENT_MODEL", "qwen2.5vl:7b")
+OLLAMA_BASE_URL = os.environ.get("OLLAMA_BASE_URL", "http://localhost:11434")
+LMSTUDIO_BASE_URL = os.environ.get("LMSTUDIO_BASE_URL", "http://localhost:1234/v1")
+LMSTUDIO_API_KEY = os.environ.get("LMSTUDIO_API_KEY", "lm-studio")
 OLLAMA_NUM_CTX = int(os.environ.get("OLLAMA_NUM_CTX", "8192"))
 MAX_INFERENCE_DIMENSION = int(os.environ.get("MAX_INFERENCE_DIMENSION", "1280"))
+
+os.environ.setdefault("OLLAMA_API_BASE", OLLAMA_BASE_URL)
 
 S3_PHOTOS_BUCKET = os.environ.get("S3_PHOTOS_BUCKET", "snaps")
 S3_RESULTS_BUCKET = os.environ.get("S3_RESULTS_BUCKET", "analysis")
@@ -45,13 +52,30 @@ Counts must be non-negative integers or null when they cannot be
 estimated. percentage_with_hands_up must be null unless both counts
 are known. caption must be a short string or null."""
 
+def resolve_model(provider: str, model: str) -> dict:
+    """LiteLLM keyword arguments for the configured local runtime."""
+    if provider == "lmstudio":
+        # LM Studio serves the OpenAI API; LiteLLM routes the lm_studio/ prefix
+        # to it. Context length is a per-model setting in the LM Studio UI.
+        return {
+            "model": f"lm_studio/{model}",
+            "api_base": LMSTUDIO_BASE_URL,
+            "api_key": LMSTUDIO_API_KEY,
+        }
+    if provider == "ollama":
+        return {
+            "model": f"ollama_chat/{model}",
+            "api_base": OLLAMA_BASE_URL,
+            "extra_body": {"options": {"num_ctx": OLLAMA_NUM_CTX}},
+        }
+    raise ValueError(
+        f"Unsupported LLM_PROVIDER {provider!r}: use 'lmstudio' or 'ollama'"
+    )
+
+
 root_agent = LlmAgent(
     name="crowd_counter",
-    model=LiteLlm(
-        model=f"ollama_chat/{AGENT_MODEL}",
-        api_base=OLLAMA_BASE_URL,
-        extra_body={"options": {"num_ctx": OLLAMA_NUM_CTX}},
-    ),
+    model=LiteLlm(**resolve_model(LLM_PROVIDER, AGENT_MODEL)),
     instruction=INSTRUCTION,
     output_key="analysis",
 )
@@ -175,9 +199,9 @@ def valid_counts(analysis: dict) -> dict:
 async def health():
     return {
         "status": "ok",
+        "provider": LLM_PROVIDER,
         "model": AGENT_MODEL,
-        "ollama": OLLAMA_BASE_URL,
-        "num_ctx": OLLAMA_NUM_CTX,
+        "base_url": LMSTUDIO_BASE_URL if LLM_PROVIDER == "lmstudio" else OLLAMA_BASE_URL,
         "max_inference_dimension": MAX_INFERENCE_DIMENSION,
     }
 

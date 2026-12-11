@@ -29,3 +29,9 @@ id = "A"
 status = "in_progress"
 at = "2026-12-11T00:41:58Z"
 note = "commit 2/5 follow-up: Ollama on the host, not in compose"
+
+[[phase]]
+id = "A"
+status = "in_progress"
+at = "2026-12-11T00:47:04Z"
+note = "commit 4a: agent runs LM Studio or Ollama (provider switch)"
