@@ -4,27 +4,35 @@ $ErrorActionPreference = "Stop"
 $RepoRoot = Split-Path -Parent $PSScriptRoot
 Set-Location $RepoRoot
 
-# 1. Load .env (creating from .env.example if needed). docker compose reads this
-# same file, so the launcher and the stack agree on every value.
-if (-not (Test-Path ".env")) {
-    Copy-Item ".env.example" ".env"
-    Write-Host "[dev] Created .env from .env.example" -ForegroundColor Cyan
-}
-Get-Content ".env" | ForEach-Object {
-    $line = $_.Trim()
-    if ($line -and -not $line.StartsWith("#") -and $line.Contains("=")) {
-        $parts = $line -split "=", 2
-        $key = $parts[0].Trim()
-        $val = $parts[1].Trim()
-        if (-not [Environment]::GetEnvironmentVariable($key, "Process")) {
-            [Environment]::SetEnvironmentVariable($key, $val, "Process")
+# 1. Defaults come from .env.example, the file the README tells users to copy to
+# .env for overrides. docker compose reads .env itself, so the launcher and the
+# stack agree on every value, and no default is written twice.
+function Read-EnvFile([string] $Path) {
+    $values = @{}
+    if (-not (Test-Path $Path)) { return $values }
+    foreach ($line in Get-Content $Path) {
+        $line = $line.Trim()
+        if ($line -and -not $line.StartsWith("#") -and $line.Contains("=")) {
+            $parts = $line -split "=", 2
+            $values[$parts[0].Trim()] = $parts[1].Trim()
         }
+    }
+    return $values
+}
+
+$fileEnv = Read-EnvFile ".env.example"
+$overrides = Read-EnvFile ".env"
+foreach ($key in $overrides.Keys) { $fileEnv[$key] = $overrides[$key] }
+foreach ($key in $fileEnv.Keys) {
+    # An explicit environment variable in the calling shell wins over both files.
+    if (-not [Environment]::GetEnvironmentVariable($key, "Process")) {
+        [Environment]::SetEnvironmentVariable($key, $fileEnv[$key], "Process")
     }
 }
 
-# Each runtime names the same family differently, so the default is set per
-# provider below; LM Studio uses its catalog id, Ollama uses a tag.
-$AgentModel = if ($env:AGENT_MODEL) { $env:AGENT_MODEL } else { "" }
+# Each runtime names the same family differently, so .env.example carries one
+# model id per provider and the value is left as it is found here.
+$AgentModel = $env:AGENT_MODEL
 
 # 2. Every service runs in Docker; check for it before touching anything else.
 if (-not (Get-Command "docker" -ErrorAction SilentlyContinue)) {
@@ -38,23 +46,28 @@ if ($LASTEXITCODE -ne 0) {
 # 3. The vision model runs on the host, not in compose: containers get no GPU on
 # macOS and need device reservations elsewhere, and the model has to fit inside
 # the Docker VM. Warn rather than fail, so storage and the UI still come up.
-$LlmProvider = if ($env:LLM_PROVIDER) { $env:LLM_PROVIDER } else { "lmstudio" }
+$LlmProvider = $env:LLM_PROVIDER
 switch ($LlmProvider) {
-    "lmstudio" {
-        $LlmUrl = if ($env:LMSTUDIO_BASE_URL) { $env:LMSTUDIO_BASE_URL } else { "http://localhost:1234/v1" }
-        $LlmList = "$LlmUrl/models"
-        if (-not $AgentModel) { $AgentModel = "qwen/qwen2.5-vl-7b" }
-        $LlmHint = "Start LM Studio, load a vision model, then set AGENT_MODEL to the id it lists below."
-    }
     "ollama" {
-        $LlmUrl = if ($env:OLLAMA_BASE_URL) { $env:OLLAMA_BASE_URL } else { "http://localhost:11434" }
+        $LlmUrl = $env:OLLAMA_BASE_URL
         $LlmList = "$LlmUrl/api/tags"
-        if (-not $AgentModel) { $AgentModel = "qwen2.5vl:7b" }
         $LlmHint = "Start Ollama (https://ollama.com/download), then: ollama pull $AgentModel"
     }
-    default {
-        throw "LLM_PROVIDER must be 'lmstudio' or 'ollama', got '$LlmProvider'."
+    "lmstudio" {
+        $LlmUrl = $env:LMSTUDIO_BASE_URL
+        $LlmList = "$LlmUrl/models"
+        $LlmHint = "Start LM Studio, load a vision model, then set AGENT_MODEL to the id it lists below."
     }
+    default {
+        throw "LLM_PROVIDER must be 'ollama' or 'lmstudio'; .env.example holds the defaults, got '$LlmProvider'."
+    }
+}
+
+if (-not $LlmUrl) {
+    throw "The $LlmProvider base URL is empty; .env.example sets OLLAMA_BASE_URL and LMSTUDIO_BASE_URL."
+}
+if (-not $AgentModel) {
+    throw "AGENT_MODEL is empty; .env.example sets the model id for each provider."
 }
 
 $ErrorActionPreference = "Continue"
