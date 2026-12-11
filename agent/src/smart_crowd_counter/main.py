@@ -31,7 +31,10 @@ from google.adk.runners import InMemoryRunner
 logger = logging.getLogger(__name__)
 
 LLM_PROVIDER = os.environ.get("LLM_PROVIDER", "lmstudio").strip().lower()
-AGENT_MODEL = os.environ.get("AGENT_MODEL", "qwen2.5vl:7b")
+# Each runtime names the same family differently: LM Studio uses its catalog id,
+# Ollama uses a tag.
+DEFAULT_MODELS = {"lmstudio": "qwen/qwen2.5-vl-7b", "ollama": "qwen2.5vl:7b"}
+AGENT_MODEL = os.environ.get("AGENT_MODEL") or DEFAULT_MODELS.get(LLM_PROVIDER, "")
 OLLAMA_BASE_URL = os.environ.get("OLLAMA_BASE_URL", "http://localhost:11434")
 LMSTUDIO_BASE_URL = os.environ.get("LMSTUDIO_BASE_URL", "http://localhost:1234/v1")
 LMSTUDIO_API_KEY = os.environ.get("LMSTUDIO_API_KEY", "lm-studio")

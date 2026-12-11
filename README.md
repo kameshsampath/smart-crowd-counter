@@ -22,7 +22,7 @@ Prerequisites:
   ollama pull qwen2.5vl:7b   # ~5 GB. Use qwen2.5vl:3b on low-RAM machines (~3.5 GB)
   ```
 
-  Set `LLM_PROVIDER=lmstudio` (default) or `LLM_PROVIDER=ollama`, and point `AGENT_MODEL` at the model id that runtime reports: LM Studio uses its own ids such as `qwen2.5-vl-7b-instruct`, Ollama uses tags such as `qwen2.5vl:7b`.
+  Set `LLM_PROVIDER=lmstudio` (default) or `LLM_PROVIDER=ollama`, and point `AGENT_MODEL` at the model id that runtime reports: LM Studio uses its catalog id such as `qwen/qwen2.5-vl-7b`, though it may list the local folder name instead, and Ollama uses tags such as `qwen2.5vl:7b`.
 
 - [uv](https://docs.astral.sh/uv/) and Node.js 24 LTS (v24.14.1, pinned in `.nvmrc`; `package.json` enforces `>=24.14.1`).
 

@@ -32,15 +32,20 @@ fi
 # macOS and need device reservations elsewhere, and the model has to fit inside
 # the Docker VM. Warn rather than fail, so storage and the UI still come up.
 LLM_PROVIDER="${LLM_PROVIDER:-lmstudio}"
+AGENT_MODEL="${AGENT_MODEL:-}"
 case "$LLM_PROVIDER" in
   lmstudio)
     LLM_URL="${LMSTUDIO_BASE_URL:-http://localhost:1234/v1}"
     LLM_LIST="$LLM_URL/models"
-    LLM_HINT="Start LM Studio, load a vision model, then set AGENT_MODEL to its id (Local Server tab)."
+    LLM_KEY="id"
+    AGENT_MODEL="${AGENT_MODEL:-qwen/qwen2.5-vl-7b}"
+    LLM_HINT="Start LM Studio, load a vision model, then set AGENT_MODEL to the id it lists below."
     ;;
   ollama)
     LLM_URL="${OLLAMA_BASE_URL:-http://localhost:11434}"
     LLM_LIST="$LLM_URL/api/tags"
+    LLM_KEY="name"
+    AGENT_MODEL="${AGENT_MODEL:-qwen2.5vl:7b}"
     LLM_HINT="Start Ollama (https://ollama.com/download), then: ollama pull $AGENT_MODEL"
     ;;
   *)
@@ -49,11 +54,20 @@ case "$LLM_PROVIDER" in
     ;;
 esac
 
-if curl -fsS --max-time 3 "$LLM_LIST" 2>/dev/null | grep -qF "$AGENT_MODEL"; then
+LLM_BODY="$(curl -fsS --max-time 3 "$LLM_LIST" 2>/dev/null || true)"
+if printf '%s' "$LLM_BODY" | grep -qF "$AGENT_MODEL"; then
   echo "[dev] $LLM_PROVIDER at $LLM_URL has $AGENT_MODEL"
 else
   echo "[dev] $LLM_PROVIDER is not reachable at $LLM_URL, or it has no model '$AGENT_MODEL'." >&2
   echo "[dev]   $LLM_HINT" >&2
+  # LM Studio reports its own folder names, which need not match the catalog id.
+  REPORTED="$(printf '%s' "$LLM_BODY" \
+    | grep -oE "\"$LLM_KEY\"[[:space:]]*:[[:space:]]*\"[^\"]+\"" \
+    | sed -e 's/^[^:]*:[[:space:]]*"//' -e 's/"$//' \
+    | awk 'NR>1 {printf ", "} {printf "%s", $0}')"
+  if [[ -n "$REPORTED" ]]; then
+    echo "[dev]   It reports: $REPORTED" >&2
+  fi
   echo "[dev]   Analysis fails until then; the rest of the stack still runs." >&2
 fi
 

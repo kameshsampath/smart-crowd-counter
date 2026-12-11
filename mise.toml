@@ -26,7 +26,9 @@ AGENT_URL = "http://localhost:8000"
 LLM_PROVIDER = "lmstudio"
 LMSTUDIO_BASE_URL = "http://localhost:1234/v1"
 LMSTUDIO_API_KEY = "lm-studio"
-AGENT_MODEL = "qwen2.5vl:7b"
+# LM Studio reports its catalog id; Ollama users switch this to the tag
+# (qwen2.5vl:7b) and set LLM_PROVIDER=ollama.
+AGENT_MODEL = "qwen/qwen2.5-vl-7b"
 OLLAMA_BASE_URL = "http://localhost:11434"
 RESET_SECRET = "local-dev-reset-secret"
 

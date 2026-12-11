@@ -22,7 +22,9 @@ Get-Content ".env" | ForEach-Object {
     }
 }
 
-$AgentModel = if ($env:AGENT_MODEL) { $env:AGENT_MODEL } else { "qwen2.5vl:7b" }
+# Each runtime names the same family differently, so the default is set per
+# provider below; LM Studio uses its catalog id, Ollama uses a tag.
+$AgentModel = if ($env:AGENT_MODEL) { $env:AGENT_MODEL } else { "" }
 
 # 2. Every service runs in Docker; check for it before touching anything else.
 if (-not (Get-Command "docker" -ErrorAction SilentlyContinue)) {
@@ -41,11 +43,13 @@ switch ($LlmProvider) {
     "lmstudio" {
         $LlmUrl = if ($env:LMSTUDIO_BASE_URL) { $env:LMSTUDIO_BASE_URL } else { "http://localhost:1234/v1" }
         $LlmList = "$LlmUrl/models"
-        $LlmHint = "Start LM Studio, load a vision model, then set AGENT_MODEL to its id (Local Server tab)."
+        if (-not $AgentModel) { $AgentModel = "qwen/qwen2.5-vl-7b" }
+        $LlmHint = "Start LM Studio, load a vision model, then set AGENT_MODEL to the id it lists below."
     }
     "ollama" {
         $LlmUrl = if ($env:OLLAMA_BASE_URL) { $env:OLLAMA_BASE_URL } else { "http://localhost:11434" }
         $LlmList = "$LlmUrl/api/tags"
+        if (-not $AgentModel) { $AgentModel = "qwen2.5vl:7b" }
         $LlmHint = "Start Ollama (https://ollama.com/download), then: ollama pull $AgentModel"
     }
     default {
@@ -75,6 +79,8 @@ if ($hasModel) {
 } else {
     if ($llmReachable) {
         Write-Warning "$LlmProvider at $LlmUrl has no model '$AgentModel'."
+        # LM Studio reports its own folder names, which need not match the catalog id.
+        if ($ids.Count) { Write-Warning "  It reports: $($ids -join ', ')" }
     } else {
         Write-Warning "$LlmProvider is not reachable at $LlmUrl."
     }

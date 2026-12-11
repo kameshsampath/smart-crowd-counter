@@ -35,3 +35,9 @@ id = "A"
 status = "in_progress"
 at = "2026-12-11T00:47:04Z"
 note = "commit 4a: agent runs LM Studio or Ollama (provider switch)"
+
+[[phase]]
+id = "A"
+status = "in_progress"
+at = "2026-12-11T11:05:34Z"
+note = "commit 4a follow-up: LM Studio id as the default model"
