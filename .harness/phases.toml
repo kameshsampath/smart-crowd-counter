@@ -83,3 +83,9 @@ id = "A"
 status = "complete"
 at = "2026-12-11T12:42:22Z"
 note = "review follow-up 2: LM Studio stays the default, lms get in docs and launcher hints"
+
+[[phase]]
+id = "C"
+status = "complete"
+at = "2026-12-11T12:52:38Z"
+note = "SDK swap done before B at the user's request: @aws-sdk/client-s3 and boto3, guard renamed check-s3-only, images published to Docker Hub"

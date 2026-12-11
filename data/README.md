@@ -7,12 +7,13 @@ person appears in them. Every figure is a flat illustration.
 
 ## Licence
 
-The files in this folder are dedicated to the public domain under
-[CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). They carry no
-third-party imagery, no stock-photo terms and no model or property releases to clear,
-because there is no photographer, subject or location depicted. Use them for anything;
-the EXIF block also records `Copyright = CC0-1.0 synthetic sample` inside each file.
-The generator script itself is Apache-2.0 like the rest of the repository.
+> [!NOTE]
+> The files in this folder are dedicated to the public domain under
+> [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). They carry no
+> third-party imagery, no stock-photo terms and no model or property releases to clear,
+> because there is no photographer, subject or location depicted. Use them for anything;
+> the EXIF block also records `Copyright = CC0-1.0 synthetic sample` inside each file.
+> The generator script itself is Apache-2.0 like the rest of the repository.
 
 ## What varies
 
@@ -42,9 +43,16 @@ random point within about 1.3 km of the city centre.
 ## Using them
 
 Open http://localhost:3000 and upload up to four at a time; the app analyses each
-photo through your local vision model. Local models count illustrated figures
-roughly, which is exactly what the "estimates, not attendance records" framing means.
-Totals across photos are not unique attendees.
+photo through your local vision model.
+
+> [!TIP]
+> Upload `session-01.jpg` to `session-04.jpg` first: four photos, four map pins, and
+> four dashboard rows without waiting on the whole set. Re-uploading a file under a
+> new name is the quickest way to re-run the model with a different prompt.
+>
+> Local models count illustrated figures roughly, which is exactly what the
+> "estimates, not attendance records" framing means. Totals across photos are not
+> unique attendees.
 
 ## Regenerating
 

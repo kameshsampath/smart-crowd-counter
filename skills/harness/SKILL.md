@@ -25,7 +25,7 @@ Agent-only. A user runs and demos the stack with `mise run ...` and the README; 
 
 - FORBIDDEN: hand-edit `.harness/phases.toml`. Only `mise run phase` writes it.
 - FORBIDDEN: call a phase complete on static checks alone when its container checks were never run. Say "not run" instead.
-- FORBIDDEN: reintroduce MinIO AIStor, `mc`, or a license file; `check-no-minio` rejects them. The Apache-2.0 `minio` SDK packages may stay until Phase C.
+- FORBIDDEN: reintroduce a vendor-specific object store, its CLI, a license file or its SDK; `check-s3-only` rejects the bare word anywhere outside `skills/` and `scripts/harness/`.
 - FORBIDDEN: let `SKILL.md` exceed 150 lines or a reference exceed 300. Split the file.
 - FORBIDDEN: put user-facing run or demo instructions here. Those belong in the README and in mise task descriptions.
 

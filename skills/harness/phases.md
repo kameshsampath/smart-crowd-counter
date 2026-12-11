@@ -7,11 +7,11 @@ Entry and exit criteria per phase. Order is mandatory: a phase starts only after
 | 0 | Harness | repo at `main` | `mise run verify` exists; guard runs; ledger exists |
 | A | RustFS replaces MinIO | Phase 0 committed | no MinIO AIStor/CLI/license references; container upload verified by a human |
 | B | Iceberg tables | Phase A committed; **ask the user first** | `estimates` table written by the agent, read back from two engines |
-| C | Optional SDK swap | Phase B committed; user decides | `minio` SDK packages gone, guard extended to the bare word |
+| C | SDK swap to the AWS SDKs | user decides (done before B) | `minio` SDK packages gone from npm, PyPI and both lockfiles; guard renamed `check-s3-only` and extended to the bare word |
 
 ## Phase 0 — Harness
 
-Adds `mise.toml`, the sensors, this skill and the ledger. No behaviour change to the running stack. `check-no-minio` is red by design; it turns green in Phase A.
+Adds `mise.toml`, the sensors, this skill and the ledger. No behaviour change to the running stack. the S3-only guard is red by design; it turns green in Phase A.
 
 ## Phase A — RustFS replaces MinIO
 
@@ -29,6 +29,10 @@ Human-only verification for Phase A: `docker compose up`, an upload whose GPS me
 
 **Gate: ask the user before starting.** Then: enable the table bucket, create the `estimates` table, write one row per analysis run, read it back from PyIceberg and DuckDB, and only then retire the JSON cache path. Snapshot expiry stays manual; say so in the README rather than implying it is automatic.
 
-## Phase C — Optional
+## Phase C — SDK swap
 
-Swapping the SDKs to `@aws-sdk/client-s3` and boto3 is the only way to make "zero MinIO strings" literally true. It is a user decision, not an agent one.
+Done, at the user's request and out of order: Phase B has not started and the user
+postponed it. The web app moved to `@aws-sdk/client-s3` and the agent to `boto3`, and
+`check-no-minio` became `check-s3-only`, which bans the bare vendor word outside
+`skills/` and `scripts/harness/`. Two behaviours to keep: path-style addressing and
+`when_required` checksums, both of which the local server needs.

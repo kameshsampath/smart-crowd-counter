@@ -4,7 +4,7 @@ Every check is deterministic and local. `mise run verify` runs all of them; none
 
 | Sensor | Proves | Cannot prove |
 |---|---|---|
-| `check-no-minio` | No AIStor/`mc`/license reference in code or config. Docs narrating the migration are exempt: `README.md`, `AGENTS.md`, `skills/` and `scripts/harness/` | That storage works; the SDK names are deliberately allowed |
+| `check-s3-only` | No vendor-specific storage name (server, CLI, license or SDK) in any tracked file outside `skills/` and `scripts/harness/`, lockfiles included | That storage works, and that the clients stay S3-generic |
 | `check-doc-size` | Instruction files stay inside their token budget | That a file is well written |
 | `shellcheck` | Launcher scripts have no common shell defects | That provisioning succeeds against a live server |
 | `typecheck` | TypeScript compiles across app, lib and tests | Runtime behaviour or S3 request shapes |
