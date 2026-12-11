@@ -135,6 +135,13 @@ mise run images-push
 
 The images land as `kameshsampath/smart-crowd-counter-web:0.1.0` and `kameshsampath/smart-crowd-counter-agent:0.1.0`. `docker-compose.yml` applies the same tagging, so `docker compose push` works outside mise too, as long as `DOCKERHUB_USER` and `IMAGE_TAG` are set.
 
+`mise run images-tag-latest` re-points `latest` at the current `IMAGE_TAG` and pushes it, so `latest` only moves when you say so:
+
+```sh
+mise run images-push         # 0.1.0
+mise run images-tag-latest   # latest -> 0.1.0, same digest
+```
+
 > [!WARNING]
 > A push publishes the images under your Docker Hub account, and a public repository carries whatever the build baked in. Push a version tag you are happy to stand behind, and keep `latest` for builds you have actually run.
 

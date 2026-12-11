@@ -251,6 +251,18 @@ run = 'bash scripts/harness/phase.sh'
 description = "Show the phase ledger"
 run = 'cat .harness/phases.toml'
 
+[tasks.images-tag-latest]
+description = "Re-point the Docker Hub latest tags at the current $IMAGE_TAG and push them"
+run = '''
+set -eo pipefail
+for service in web agent; do
+  image="$DOCKERHUB_USER/smart-crowd-counter-$service"
+  docker tag "$image:$IMAGE_TAG" "$image:latest"
+  docker push "$image:latest"
+  echo "pushed $image:latest (same digest as $IMAGE_TAG)"
+done
+'''
+
 [tasks.env-check]
 description = "Verify the toolchain, storage settings, and that the default model server has the model downloaded, loaded and serving"
 run = '''

@@ -16,6 +16,7 @@ A local, self-contained AI app: Next.js frontend/API, RustFS (Apache-2.0, single
 | `mise run storage-provision` | Create buckets and the scoped service user |
 | `mise run images-build` | Build the web and agent images, tagged `$DOCKERHUB_USER/smart-crowd-counter-*:$IMAGE_TAG` |
 | `mise run images-push` | Build and push both images to Docker Hub (`docker login` first) |
+| `mise run images-tag-latest` | Re-point the Docker Hub `latest` tags at the current `IMAGE_TAG` |
 | `docker compose up --build -d` | Full stack in Docker: web, agent, RustFS (the model server stays on the host) |
 | `lms get qwen/qwen2.5-vl-7b` | Download the model for the default `lmstudio` provider; `lms server start` serves it on :1234 (`ollama pull qwen2.5vl:7b` for the `ollama` provider) |
 | `./scripts/dev.sh` / `.\scripts\dev.ps1` | Start the whole stack in Docker, warning when the model server or model is missing (POSIX & WSL2 / Windows PowerShell) |
