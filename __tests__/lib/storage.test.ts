@@ -37,7 +37,7 @@ describe("S3 storage helpers", () => {
         expect(await photoMeta("photo.jpg")).toEqual({ latitude: null, longitude: null })
     })
 
-    it("reads cached analysis directly from AIStor S3 photo metadata when analyzed=true", async () => {
+    it("reads cached analysis directly from RustFS S3 photo metadata when analyzed=true", async () => {
         statObject.mockResolvedValueOnce({
             metaData: {
                 analyzed: "true",
@@ -55,9 +55,21 @@ describe("S3 storage helpers", () => {
         expect(getObject).not.toHaveBeenCalled()
     })
 
-    it("parses host:port and URL endpoints for AIStor and S3", () => {
-        expect(parseEndpoint("aistor:9000", "false")).toEqual({ endPoint: "aistor", port: 9000, useSSL: false })
-        expect(parseEndpoint("http://localhost:9000/", undefined)).toEqual({ endPoint: "localhost", port: 9000, useSSL: false })
-        expect(parseEndpoint("https://s3.example.com", undefined)).toEqual({ endPoint: "s3.example.com", port: 443, useSSL: true })
+    it("parses host:port endpoints with an explicit TLS hint", () => {
+        expect(parseEndpoint("rustfs:9000", "false")).toEqual({ endPoint: "rustfs", port: 9000, useSSL: false })
+    })
+
+    it("derives TLS from the endpoint scheme when S3_USE_TLS is unset", () => {
+        // The default argument reads S3_USE_TLS, which mise.toml sets to "false" for
+        // the local stack; clear it so these assertions exercise the scheme-only path.
+        const saved = process.env.S3_USE_TLS
+        delete process.env.S3_USE_TLS
+        try {
+            expect(parseEndpoint("http://localhost:9000/", undefined)).toEqual({ endPoint: "localhost", port: 9000, useSSL: false })
+            expect(parseEndpoint("https://s3.example.com", undefined)).toEqual({ endPoint: "s3.example.com", port: 443, useSSL: true })
+        } finally {
+            if (saved === undefined) delete process.env.S3_USE_TLS
+            else process.env.S3_USE_TLS = saved
+        }
     })
 })

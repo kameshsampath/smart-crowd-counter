@@ -112,12 +112,12 @@ def _s3_client() -> Minio:
     access_key = (
         os.environ.get("S3_ACCESS_KEY")
         or os.environ.get("S3_APP_USER")
-        or "minioadmin"
+        or "rustfsadmin"
     )
     secret_key = (
         os.environ.get("S3_SECRET_KEY")
         or os.environ.get("S3_APP_SECRET")
-        or "minioadmin"
+        or "rustfsadmin"
     )
     return Minio(
         endpoint,

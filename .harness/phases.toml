@@ -53,3 +53,9 @@ id = "A"
 status = "in_progress"
 at = "2026-12-11T11:13:36Z"
 note = "commit 3/5: example env and ignore files on RustFS"
+
+[[phase]]
+id = "A"
+status = "in_progress"
+at = "2026-12-11T11:16:06Z"
+note = "commit 4/5: app copy, agent fallback, test fixtures; guard green"
