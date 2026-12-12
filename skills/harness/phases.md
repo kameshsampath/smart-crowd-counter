@@ -72,7 +72,7 @@ Entry gate is the spike, roughly an hour, before any design:
 
 Checks 5 and 6 are the risky pair: the vendor implements `add-spec` and `set-default-spec` but neither of its client smoke scripts exercises a spec change. If 5 fails, stop and report rather than working around it; the fallback is rows in Parquet, with the catalog role handed to Nessie, Gravitino or Polaris, all three of which run as one container.
 
-Then: `analyses` table with `photo_path`, `captured_at` (`TIMESTAMP`, UTC), `analyzed_at`, `provider`, `model`, `max_dimension`, `prompt_version`, `attendees`, `hands`, `percentage`, `caption`, `latency_ms`. The writer sits behind one module with `ICEBERG_ENABLED=false` by default, so a clone with no table bucket behaves exactly as today.
+Then: `analyses` table with `run_id`, `photo_path`, `captured_at` (`TIMESTAMP`, UTC), `analyzed_at`, `provider`, `model`, `max_dimension`, `prompt_version`, `attendees`, `hands`, `percentage`, `caption`, `latency_ms`. `run_id` exists because the model is not deterministic: a repeat of the same photo is a new row, not an overwrite, so the spread is visible. The writer sits behind one module with `ICEBERG_ENABLED=false` by default, so a clone with no table bucket behaves exactly as today.
 
 ### B4 — Evolution
 
