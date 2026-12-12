@@ -42,12 +42,18 @@ SigV4-signed requests under `/rustfs/admin/v3`. The documented paths, all idempo
 
 Sign with `curl --aws-sigv4 "aws:amz:us-east-1:s3" --user KEY:SECRET` and pass the body hash in `x-amz-content-sha256`. Wrapped as `mise run storage-iam`.
 
-## Iceberg (Phase B)
+## Iceberg (Phase B1–B4)
 
-- Enable a bucket: signed `PUT :9000/iceberg/v1/buckets/<bucket>`; read state with `GET` on the same path.
-- Client settings: catalog URI `:9000/iceberg`, warehouse = bucket name, SigV4 signing name `s3`, region `us-east-1`, path-style for file access.
-- PyIceberg needs the RustFS adapter, which overrides `_init_sigv4`; stock REST config can fail a commit on a missing `x-amz-content-sha256`.
-- Limits: preview, no SQL engine, one-table transaction boundary, metadata deletion and background maintenance off by default, table buckets exempt from ordinary lifecycle rules.
+- Enable a bucket: signed `PUT :9000/iceberg/v1/buckets/<bucket>`, answer `enabled: true`; read state with `GET` on the same path. There is no global flag: enablement is a per-bucket admin call (`admin:SetTableBucket`), and no `RUSTFS_ICEBERG_*` env var exists. Knobs are `RUSTFS_TABLE_CATALOG_*`.
+- **Always pass `warehouse`.** `GET /iceberg/v1/config` without it answers `warehouse: default`, and every later call fails `400 bucket default is not table-enabled`. The client appends `/v1` itself, so the catalog URI is `:9000/iceberg`.
+- Clients: catalog URI `:9000/iceberg`, warehouse = bucket name, SigV4 signing name `s3`, region `us-east-1`, path-style for file access. Sign the catalog *and* the file requests.
+- **DuckDB 1.5.5 is the writer and reader** (the pair the vendor tests). `ATTACH` needs an S3 `SECRET` with `URL_STYLE 'path'` and `USE_SSL false`, plus `STAGE_CREATE_TABLES false`, `SKIP_CREATE_TABLE_METADATA_UPDATES true`, `DISABLE_MULTI_TABLE_COMMIT true`, `REMOVE_FILES_ON_DELETE false`, `PURGE_REQUESTED false`, `SUPPORT_NESTED_NAMESPACES false`; without those, commits fail. Install `httpfs` and `iceberg` at image build time or the first use needs network. DuckDB 2.0 renames `ENDPOINT` to `URI` and is untested against this catalog, so pin 1.5.5.
+- PyIceberg: stock **commits** fail on a missing `x-amz-content-sha256`; the upstream fix is merged but unreleased, and the vendor ships an adapter overriding `_init_sigv4` (their docs pin 0.10.0). Reads need no adapter, which is the only reason we keep it, read-only. Walks the vendored shim out of the plan.
+- **Commits are compare-and-swap, one table at a time.** A losing writer gets a retryable `409` and must reload. DuckDB retries by default (4 retries, 30 min); PyIceberg 0.10.0 does not retry at all. This is why writers batch instead of committing per photo. No maximum writer count is published; active-active multi-region is not claimed.
+- Evolution: `add-spec` and `set-default-spec` are implemented server-side (spec-id `-1` means last added) but **no vendor client smoke script exercises a spec change**, so that is the piece to spike. DuckDB 1.5 does both `ALTER TABLE … SET PARTITIONED BY` and `ADD COLUMN`; `bucket`/`truncate` transforms need 1.5.3.
+- Traps: use `TIMESTAMP`, never `TIMESTAMPTZ` for partitioned columns — partition values follow the session time zone and write into the wrong partition silently (duckdb-iceberg #1503); set the session to UTC. Avoid `MERGE`/`UPDATE`/`DELETE` after a spec change (broken on 1.5.x, fixes only on main), and avoid `dynamic_partition_overwrite` after spec evolution. Schema evolution is safe — columns are tracked by ID, not position — but any update type the catalog does not implement fails the whole commit with `400`.
+- Limits: preview, no SQL engine, no nested namespaces (`%1F` is advertised, single-level is what the vendor's conformance profile declares), no format v3, purge-on-drop unsupported, credential vending off unless the caller sends `X-Iceberg-Access-Delegation: vended-credentials`. No scheduler: snapshot expiry and compaction are manual, and table buckets are exempt from ordinary lifecycle rules, so nothing cleans up after you.
+- Measuring pruning on 1.5.x: `iceberg_metadata('c.s.t')` is one row per manifest entry; `iceberg_scan_plan` and `iceberg_files` exist only in 2.0. In Python, `table.scan().plan_files()` and `table.inspect.files()` (which carries `spec_id`).
 
 ## Migration from existing MinIO data
 
