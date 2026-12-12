@@ -16,15 +16,24 @@ That is fine for a hundred files. At a hundred thousand it is the whole job, and
 
 ## What Iceberg adds
 
-### 1. Columns with names, not positions
+### 1. Give a field one name, whatever the source calls it
 
 **The problem.** Model output changes. You add a field, rename one, drop one. Old JSON files keep the old shape, so every reader has to check which version it received. Nothing tells you which files are old.
 
 **What Iceberg does.** You declare the columns once. Each value in each file is tied to a column id, not to its position. Add a column and older files still read, returning null for it. Rename a column and older files still read, because the id did not change.
 
-This is the difference between mapping to the shape of a file and mapping to a set of names you control. Tools that parse documents work the same way: you declare the fields you want, and a parser fills them from whatever the source looks like. Iceberg does it for stored data, so the name you chose survives a change of layout underneath.
+Columns are the mechanism. The policy is a mapping table you keep beside the schema: the names a source uses on one side, the name you chose on the other.
 
-**In this app.** `model`, `prompt_version` and `latency_ms` are added to a table that already holds a month of results. Old rows come back with null in the new columns, and you find them with `prompt_version IS NULL`. No rewrite, no repair script.
+| Your field | Names it may arrive under |
+|---|---|
+| `attendees` | total_attendees, attendees, people_count |
+| `hands` | raised_hands, hands_up |
+
+A field that matches a name in the table goes in that column. A field that matches nothing is new, and only then does the table gain a column. Because a column keeps its identity after a rename, the table stays narrow even when a source renames everything.
+
+Snowflake Labs' MusicFlow demo works this way at larger scale: five festival feeds with different headers (`artist_name`, `dj_performer`, `headliner`, `act_name`) land in one Iceberg table, and only fields with no equivalent become new columns.
+
+**In this app.** `model`, `prompt_version` and `latency_ms` are added to a table that already holds a month of results. Old rows come back with null in the new columns, and you find them with `prompt_version IS NULL`. No rewrite, no repair script. One model and one prompt produce `total_attendees` and `raised_hands` today; a second model will not use those words, and the mapping table is what keeps both landing in `attendees` and `hands`.
 
 Where it stops: the format supports some changes and not others. Widening a type is usually fine. A change the catalog does not implement fails the whole commit. Better than a half-applied change, still a failure.
 
@@ -155,3 +164,4 @@ Measure the work skipped, not the clock. "Same query, same answer, four files pl
 - Apache Iceberg documentation: <https://iceberg.apache.org/docs/latest/>
 - The table specification, for what is actually stored: <https://iceberg.apache.org/spec/>
 - DuckDB's Iceberg extension, a local starting point: <https://duckdb.org/docs/stable/core_extensions/iceberg/writing_to_iceberg>
+- MusicFlow, a worked example of semantic field mapping driving Iceberg schema evolution: <https://github.com/Snowflake-Labs/openflow-structured-data-pipeline-demo>
