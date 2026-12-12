@@ -31,7 +31,7 @@ Columns are the mechanism. The policy is a mapping table you keep beside the sch
 
 A field that matches a name in the table goes in that column. A field that matches nothing is new, and only then does the table gain a column. Because a column keeps its identity after a rename, the table stays narrow even when a source renames everything.
 
-Snowflake Labs' MusicFlow demo works this way at larger scale: five festival feeds with different headers (`artist_name`, `dj_performer`, `headliner`, `act_name`) land in one Iceberg table, and only fields with no equivalent become new columns.
+The MusicFlow demo works this way at larger scale: five festival feeds with different headers (`artist_name`, `dj_performer`, `headliner`, `act_name`) land in one Iceberg table, and only fields with no equivalent become new columns. The link is in the reading list.
 
 **In this app.** `model`, `prompt_version` and `latency_ms` are added to a table that already holds a month of results. Old rows come back with null in the new columns, and you find them with `prompt_version IS NULL`. No rewrite, no repair script. One model and one prompt produce `total_attendees` and `raised_hands` today; a second model will not use those words, and the mapping table is what keeps both landing in `attendees` and `hands`.
 
@@ -164,4 +164,4 @@ Measure the work skipped, not the clock. "Same query, same answer, four files pl
 - Apache Iceberg documentation: <https://iceberg.apache.org/docs/latest/>
 - The table specification, for what is actually stored: <https://iceberg.apache.org/spec/>
 - DuckDB's Iceberg extension, a local starting point: <https://duckdb.org/docs/stable/core_extensions/iceberg/writing_to_iceberg>
-- MusicFlow, a worked example of semantic field mapping driving Iceberg schema evolution: <https://github.com/Snowflake-Labs/openflow-structured-data-pipeline-demo>
+- MusicFlow, a worked example of semantic field mapping driving Iceberg schema evolution: <https://github.com/kameshsampath/openflow-structured-data-pipeline-demo>
