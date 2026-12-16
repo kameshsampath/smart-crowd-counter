@@ -29,7 +29,7 @@ type Photo = {
     sha256: string
 }
 
-type Manifest = { mode: string; seed: number; count: number; edge_cases: string[]; photos: Photo[] }
+type Manifest = { mode: string; seed: number; count: number; edge_cases: string[]; captured_at_semantics: string; photos: Photo[] }
 
 /** Runs the generator into a throwaway folder and reads back what it declared. */
 async function generate(...args: string[]) {
@@ -38,6 +38,13 @@ async function generate(...args: string[]) {
     execFileSync(process.execPath, [generator, ...args, "--out", out], { stdio: "pipe" })
     const raw = await readFile(path.join(out, "manifest.json"), "utf8")
     return { out, raw, manifest: JSON.parse(raw) as Manifest }
+}
+
+/** The wall clock a reader sees, with no zone: what EXIF actually stores. */
+function wallClockOf(date: Date) {
+    const pad = (value: number) => String(value).padStart(2, "0")
+    return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
+        + `T${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`
 }
 
 function byEdgeCase(manifest: Manifest, edgeCase: string) {
@@ -57,6 +64,7 @@ describe("corpus generator", () => {
         expect(manifest.mode).toBe("corpus")
         expect(manifest.seed).toBe(1234)
         expect(manifest.count).toBe(6)
+        expect(manifest.captured_at_semantics).toContain("wall clock")
         expect(manifest.photos).toHaveLength(6)
         for (const photo of manifest.photos) {
             expect(photo.file, photo.file).toMatch(/^photo-\d+\.jpg$/)
@@ -67,7 +75,9 @@ describe("corpus generator", () => {
             expect(photo.hands, photo.file).toBeGreaterThanOrEqual(0)
             expect(photo.hands, photo.file).toBeLessThanOrEqual(photo.figures)
             expect(photo.city.length, photo.file).toBeGreaterThan(0)
-            expect(photo.captured_at, photo.file).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/)
+            // No trailing Z and no offset: EXIF has no zone field, so claiming one
+            // makes the same file a different instant on every machine that reads it.
+            expect(photo.captured_at, photo.file).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$/)
         }
     }, 60_000)
 
@@ -95,8 +105,13 @@ describe("corpus generator", () => {
             }
 
             const parsed = await exifr.parse(bytes)
-            if (photo.has_exif_datetime) expect(parsed?.DateTimeOriginal, photo.file).toBeTruthy()
-            else expect(parsed?.DateTimeOriginal, photo.file).toBeUndefined()
+            if (photo.has_exif_datetime) {
+                // Compare the wall clock, not an instant: this same file reads as
+                // 03:30Z on an IST machine and 06:00Z on a Nairobi one.
+                expect(wallClockOf(parsed?.DateTimeOriginal as Date), photo.file).toBe(photo.captured_at)
+            } else {
+                expect(parsed?.DateTimeOriginal, photo.file).toBeUndefined()
+            }
         }
     }, 60_000)
 

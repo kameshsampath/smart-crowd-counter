@@ -108,10 +108,14 @@ more to get all of them:
 - `no-datetime` — no EXIF date tags, so the file cannot say when it was taken. The
   manifest still records `captured_at`, because that is the ground truth.
 
-> [!NOTE]
-> EXIF carries no time zone. `captured_at` is the wall clock the file records, labelled
-> UTC, and a reader that treats EXIF as local time shifts it by its own offset. This is
-> why the table these rows feed uses `TIMESTAMP` rather than `TIMESTAMPTZ`.
+> [!IMPORTANT]
+> `captured_at` is a camera local wall clock with no zone: `2026-01-09T09:00:00`, no
+> `Z`, no offset. EXIF has no time-zone field, so a parser reads that clock in whatever
+> zone the reading machine is in, and "09:00 as an instant" becomes 03:30Z on an IST
+> laptop and 06:00Z on a Nairobi one. The manifest repeats this in
+> `captured_at_semantics`. Store it as a plain `TIMESTAMP`, never `TIMESTAMPTZ`, and
+> partition the day on it: then every machine agrees on which day a session was, which
+> is what a person means by it anyway.
 
 > [!IMPORTANT]
 > The eight files committed here were drawn before the manifest existed, so their exact

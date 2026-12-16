@@ -6,7 +6,8 @@
 //
 // Every run writes manifest.json beside the photos: the ground truth the generator
 // drew, in a form a script can read. The eight files in data/ were drawn before the
-// manifest existed, so their exact hand count is not recorded there.
+// manifest existed, so their exact hand count is not recorded there. `captured_at`
+// is a wall clock without a zone, because that is all EXIF holds.
 //
 // Usage:
 //   node scripts/generate-sample-photos.mjs                 # the eight demo photos, into data/
@@ -403,11 +404,24 @@ function parseArgs(argv) {
     return options
 }
 
-/** EXIF writes a local wall clock with no zone; the manifest reads it back as UTC. */
+/** EXIF writes a local wall clock with no zone; the manifest repeats it verbatim. */
 function exifTimestamp(date) {
     const pad = value => String(value).padStart(2, "0")
     return `${date.getUTCFullYear()}:${pad(date.getUTCMonth() + 1)}:${pad(date.getUTCDate())} `
         + `${pad(date.getUTCHours())}:${pad(date.getUTCMinutes())}:${pad(date.getUTCSeconds())}`
+}
+
+/**
+ * The same wall clock as an ISO 8601 string with no offset: "2026-01-09T09:00:00".
+ *
+ * EXIF has no time zone field, so the file records a wall clock and nothing else. A
+ * parser reads that clock as the reader's own local time, which turns one file into
+ * different instants on different machines: 09:00 is 03:30Z on an IST laptop and 06:00Z
+ * on a Nairobi one. Writing `Z` here claimed a zone the file cannot support, and a
+ * table built from it would partition the same photo into different days.
+ */
+function wallClock(date) {
+    return exifTimestamp(date).replace(/^(\d{4}):(\d{2}):(\d{2}) /, "$1-$2-$3T")
 }
 
 /**
@@ -495,7 +509,7 @@ async function render(spec) {
             city: spec.city,
             latitude: spec.latitude,
             longitude: spec.longitude,
-            captured_at: spec.capturedAt.toISOString(),
+            captured_at: wallClock(spec.capturedAt),
             has_gps: hasGps,
             has_exif_datetime: hasDatetime,
         },
@@ -528,6 +542,9 @@ async function main() {
         seed,
         count: photos.length,
         edge_cases: [...new Set(photos.map(photo => photo.edge_case).filter(Boolean))],
+        // Said out loud because EXIF cannot: captured_at is a camera wall clock with no
+        // zone, so it is comparable across machines and safe to partition a day on.
+        captured_at_semantics: "camera local wall clock, no zone (EXIF has no offset field)",
         photos,
     }
     const manifestFile = path.join(out, "manifest.json")
