@@ -21,27 +21,22 @@
 
 .session-pin {
     border-radius: 50%;
-    /* A plain dot: the pin marks a place, and the count of photos there is in the popup
-       and the tooltip. A digit on the dot was always "1" once places were grouped, which
-       read as something to decode rather than as information. */
-    background: var(--teal);
-    /* --ink rather than --surface for the ring: on the dark theme a surface-coloured ring
-       measures 1.17:1 against the canvas, which is no ring at all. */
-    border: 2px solid var(--ink);
-    box-shadow: 0 1px 3px rgb(0 0 0 / 0.35);
+    /* A plain dot: the pin marks a place, and how many photos are there is in the popup
+       and the tooltip. A digit on the dot was always "1" once places were grouped. */
+    background: var(--pin-body);
+    /* White, not --ink: the ring separates the dot from the tiles it is drawn on, and
+       those are pale in both themes. Against land it is only 1.15:1, so the shadow below
+       is what carries the edge there. */
+    border: 2px solid var(--pin-ring);
+    box-shadow: 0 1px 4px rgb(0 0 0 / 0.45);
 }
 
 /* Selection is a halo, drawn with box-shadow so the dot keeps its size and never shifts
-   its neighbours. The dot keeps its colour and its --ink ring.
-
-   Dark red, like the mark this map used before the callout detour: --danger is #a33228
-   on the light theme, which is the same intent as the old #9a431d but themed. The old
-   value was hardcoded and measured 2.55:1 against the dark canvas, so on dark it drew
-   nearly nothing; --danger's own dark value is #ffada2, at 9.36:1. */
+   its neighbours. The dot keeps its colour and ring; only the ring around it changes. */
 .session-pin.active {
     box-shadow:
-        0 0 0 4px var(--danger),
-        0 1px 3px rgb(0 0 0 / 0.35);
+        0 0 0 4px var(--pin-halo),
+        0 1px 4px rgb(0 0 0 / 0.45);
 }
 
 .pin-photos {
@@ -73,6 +68,11 @@
     --teal: #086f64;
     --tint: #e7eee7;
     --danger: #a33228;
+    /* Map pins are read against OSM tiles (~#f2efe9 land, ~#aad3df water), not against
+       the app canvas, so they carry their own colours rather than borrowing --teal. */
+    --pin-body: #0b3d38;
+    --pin-ring: #ffffff;
+    --pin-halo: #b3341f;
     color-scheme: light;
 }
 
@@ -85,6 +85,12 @@
     --teal: #76d4bc;
     --tint: #293d34;
     --danger: #ffada2;
+    /* The tiles stay pale in dark mode, since nothing darkens them, so the pin body stays
+       dark too: a mint pin measured 1.46:1 against land, which is invisible. What changes
+       is the weight, and a brighter halo to sit above a dark UI. */
+    --pin-body: #10201d;
+    --pin-ring: #ffffff;
+    --pin-halo: #e2552b;
     color-scheme: dark;
 }
 
