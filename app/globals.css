@@ -762,6 +762,13 @@ footer {
     letter-spacing: 1px;
 }
 
+/* Mixed-case beside the uppercase labels: 9px with 1px tracking is set for capitals. */
+.footer-stack {
+    text-transform: none;
+    letter-spacing: 0.02em;
+    font-size: 10px;
+}
+
 .confirm-dialog {
     max-width: 440px;
     width: 90%;
