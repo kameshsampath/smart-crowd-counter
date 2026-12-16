@@ -4,8 +4,15 @@ python = "3.12"
 uv = "latest"
 awscli = "latest"
 shellcheck = "latest"
+# The Apache Iceberg writer and reader. See DUCKDB_VERSION below for why it is pinned.
+duckdb = "1.5.5"
 
 [env]
+# --- Apache Iceberg: DuckDB is the only writer and reader of the table. Version 1.5.5
+# is the pair the catalog's own smoke scripts test; 2.0 renames ENDPOINT to URI and is
+# untested against it. Use it as `uv run --with duckdb==$DUCKDB_VERSION python ...`.
+DUCKDB_VERSION = "1.5.5"
+
 # --- Storage: RustFS (Apache-2.0), S3 API on :9000 and Apache Iceberg REST on :9000/iceberg
 RUSTFS_IMAGE = "rustfs/rustfs:1.0.7"
 RUSTFS_ACCESS_KEY = "rustfsadmin"
