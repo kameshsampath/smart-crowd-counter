@@ -188,6 +188,7 @@ sequenceDiagram
 - Dashboard with a hands-up donut chart and light and dark themes.
 - Session map with GPS pins from EXIF, linked back to the source photo.
 - Shared photo library with a confirmed reset flow. A retry token protects cleanup against partial failures.
+- Optional analysis history in an Apache Iceberg table: one row per model run, so a repeat of the same photo is a new row rather than an overwrite. Off by default.
 
 ## GPS and the session map
 
@@ -199,6 +200,36 @@ node scripts/check-gps.mjs path/to/photo.jpg
 
 > [!NOTE]
 > If `gps` is `null`, re-export the photo with location included. Uploads also return a warning ("N of M photos had no GPS location..."), so missing pins are never silent.
+
+## Analysis history in Apache Iceberg (optional)
+
+The dashboard is served from the JSON cache, which is one object read per photo. Alongside it, the app can append every fresh analysis to an Apache Iceberg table, `crowd.analyses`, so questions that span many photos ("which day was busiest", "how did the spread move when the prompt changed") are answered by one scan instead of one object read per photo.
+
+It is off by default: `ICEBERG_ENABLED=false` writes nothing, and a clone with no table bucket behaves exactly as it did before the table existed.
+
+```sh
+mise run storage-provision   # creates the warehouse bucket beside snaps and analysis
+mise run iceberg-enable      # enables that bucket for the catalog (per-bucket, idempotent)
+mise run iceberg-init        # creates crowd.analyses, format v2, partitioned by day(captured_at)
+
+export ICEBERG_ENABLED=true  # then start the app the usual way
+mise run web-dev
+```
+
+Analyse a page of photos, then read the history:
+
+```sh
+mise run iceberg-report   # per-day totals, and the rows a date filter would drop
+mise run iceberg-state    # format version, partition specs and columns, from the catalog
+```
+
+The report prints two things on purpose. `captured_at` is the camera's own clock, taken from EXIF at upload, and a photo with no date tag keeps it null rather than borrowing the upload time. `day(captured_at)` files those rows in a null partition, which a date filter skips in silence, so the second list names exactly what the day totals leave out.
+
+> [!IMPORTANT]
+> The writer is DuckDB, spawned through `uv`, and the web image does not ship Python. Analysis history is a host-run feature (`mise run web-dev`), not a compose one; in the containers `ICEBERG_ENABLED` stays false.
+
+> [!NOTE]
+> Writes are batched: a page of twelve analyses is one commit, one snapshot and one file per day partition. The commit is scheduled after the response, so a page load never waits on it, and a failed write is logged and dropped, because losing history is cheaper than losing an answer. Only photos uploaded through the app carry `captured_at`, since the date is read from EXIF at upload time; photos copied straight into `snaps` keep it null.
 
 ## Verify
 
@@ -236,7 +267,7 @@ The photo list is paged: twelve photos per request, newest first, so a library o
 > [!NOTE]
 > Reset removes both the photo from `snaps` and its cached `<photo>.json` from `analysis`. The analysis cache removal is best-effort, so a failed delete can leave an orphan JSON in `analysis`; the app never shows it, because the photo list comes from `snaps`.
 
-To see what is stored, open the RustFS console at http://localhost:9001 with the root credentials (`rustfsadmin` by default), open the `snaps` bucket and select a photo: the Metadata and Tags panels show `latitude`, `longitude`, `analyzed`, `total_attendees`, `raised_hands`, and `caption`. From the CLI, after `mise run aws-setup` (which points the AWS CLI at RustFS with path-style addressing), `aws s3api head-object --bucket snaps --key <photo>` prints the same.
+To see what is stored, open the RustFS console at http://localhost:9001 with the root credentials (`rustfsadmin` by default), open the `snaps` bucket and select a photo: the Metadata and Tags panels show `latitude`, `longitude`, `captured_at`, `analyzed`, `total_attendees`, `raised_hands`, and `caption`. From the CLI, after `mise run aws-setup` (which points the AWS CLI at RustFS with path-style addressing), `aws s3api head-object --bucket snaps --key <photo>` prints the same.
 
 ## Storage clients
 

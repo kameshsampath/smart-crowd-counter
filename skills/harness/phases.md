@@ -76,7 +76,9 @@ Then: format version 2, so every client reads it, and an `analyses` table with `
 
 A photo with no EXIF date keeps `captured_at` **null**. Borrowing the upload time was considered and rejected: `analyzed_at` already records when the model ran, so the fallback would put the same instant in two columns and label one of them "when the photo was taken". `day(captured_at)` then files those rows under a null partition, which a date filter skips in silence, so B3 ships the query pair: per-day totals, and `WHERE captured_at IS NULL` to list what the filter dropped. The synthetic manifest keeps the true date and the row keeps what the file could say; join them on `photo_path`, never substitute, or the gap stops being measurable.
 
-Untested on this pair: writing a null partition value. Every spike row had a non-null day, and the catalog answers a commit it does not implement with `400`, so check `day(null)` in the first hour rather than designing queries around it.
+Untested on this pair at planning time: writing a null partition value. It is now measured, and it works. A row with a null `captured_at` commits, files under `data/day_captured_at_3=__HIVE_DEFAULT_PARTITION__/`, reads back as null, and the per-day query reports it as a null day. `mise run iceberg-report` prints both halves, so what a date filter drops is visible rather than silent.
+
+Where the pieces live: `lib/iceberg.ts` is the one module the app talks to (config, row shaping, the batch queue, the child writer); `scripts/iceberg/analyses.py` is the writer, reader and DDL, run as `uv run --with duckdb==1.5.5`; `mise run iceberg-enable|init|report|state` are the human entry points. Measured: a page of twelve analyses is one commit, one snapshot, one file per day partition. The flush is scheduled with `next/server` `after`, so a page load never waits on a commit, and a writer that fails is logged and dropped — the JSON cache still answers.
 
 ### B4 — Evolution
 
