@@ -122,6 +122,19 @@ async function bodyBytes(body: unknown): Promise<Buffer> {
     return Buffer.from(await stream.transformToByteArray())
 }
 
+/**
+ * User metadata travels in a header, and a signed header must be US-ASCII: the SDK
+ * signs the value it sends, so a name like "São Paulo" makes the server compute a
+ * different signature and answer `SignatureDoesNotMatch`. Ward names are not ASCII in
+ * most of the world, so they are transliterated to their base letters, which keeps
+ * "Sao Paulo" stable and readable in a partition value. Anything still outside the
+ * header charset after that is dropped rather than sent, because failing an upload
+ * over a place name is worse than a coarser city.
+ */
+function metaAscii(value: string): string {
+    return value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^\x20-\x7e]/g, "").trim()
+}
+
 export async function putPhoto(path: string, bytes: Buffer, gps: PhotoFacts) {
     const s3 = storage()
     await ensureBuckets()
@@ -138,8 +151,9 @@ export async function putPhoto(path: string, bytes: Buffer, gps: PhotoFacts) {
                 longitude: hasGps ? String(gps.longitude) : "",
                 captured_at: gps.capturedAt ?? "",
                 // A partition value once the table records it, so it is bounded and
-                // free of anything a key or a path would choke on.
-                city: gps.city ?? "",
+                // free of anything a key or a path would choke on, and ASCII so the
+                // signed request survives a non-Latin place name.
+                city: metaAscii(gps.city ?? ""),
                 analyzed: "false",
             },
         }),

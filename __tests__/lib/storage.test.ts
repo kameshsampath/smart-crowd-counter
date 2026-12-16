@@ -95,6 +95,13 @@ describe("S3 storage helpers", () => {
         expect(await getCachedResult("missing.jpg")).toBeNull()
     })
 
+    it("transliterates a city to ASCII so the signed metadata header stays valid", async () => {
+        // RustFS answers SignatureDoesNotMatch when metadata carries non-ASCII, and the
+        // SDK signs what it sends, so "São Paulo" used to fail the whole upload.
+        await putPhoto("sao.jpg", Buffer.from("jpeg"), { latitude: -23.5505, longitude: -46.6333, capturedAt: null, city: "São Paulo" })
+        expect(inputFor("PutObjectCommand")).toMatchObject({ Metadata: { city: "Sao Paulo" } })
+    })
+
     it("uploads a photo with GPS metadata and its tags", async () => {
         await putPhoto("session.jpg", Buffer.from("jpeg"), { latitude: 12.9748, longitude: 77.5905, capturedAt: "2026-01-09T09:00:00", city: "Bengaluru" })
         expect(inputFor("PutObjectCommand")).toMatchObject({
