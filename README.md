@@ -219,12 +219,17 @@ After `docker compose up` or `scripts/dev.*`, check that the homepage, `/api/fil
 | Route | Purpose |
 |---|---|
 | `POST /api/upload` | Validated upload to the `snaps` bucket (GPS stored as object metadata) |
-| `GET /api/images` | Runs crowd and hands-up analysis via the ADK agent (long-running, cached) |
+| `GET /api/images?page=&pageSize=` | One page of photos with crowd and hands-up analysis via the ADK agent (long-running, cached) |
 | `GET /api/file-count` | Photo count, no model calls |
 | `GET /api/stage-image?path=` | Same-origin image proxy from object storage |
 | `POST /api/reset` | Clears the shared photo library (requires confirmation) |
-| `GET /api/locations` | GPS-only refresh, no model calls |
+| `GET /api/locations?page=&pageSize=` | GPS-only refresh for the page on screen, no model calls |
 | `GET /api/tiles?z=&x=&y=` | Same-origin OpenStreetMap tile proxy |
+
+The photo list is paged: twelve photos per request, newest first, so a library of a thousand photos costs twelve object reads and no more analysis than the page needs. `pageSize` may be raised to 48 and a page past the end lands on the last page rather than an error.
+
+> [!IMPORTANT]
+> The summary strip and the session map describe the page on screen, not the whole library, and they say so. Collection-wide totals would need one read per photo and, for counts, one model call per photo, which is the cost paging exists to avoid.
 
 ## Inspecting stored objects
 

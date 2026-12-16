@@ -3,13 +3,26 @@
 import { useEffect, useRef, useState } from "react"
 import dynamic from "next/dynamic"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
-import { ArrowUpRight, Camera, Check, ChevronDown, Copy, Hand, ImagePlus, LoaderCircle, Moon, RefreshCw, Sun, Trash2, Upload, Users } from "lucide-react"
+import { ArrowUpRight, Camera, Check, ChevronDown, ChevronLeft, ChevronRight, Copy, Hand, ImagePlus, LoaderCircle, Moon, RefreshCw, Sun, Trash2, Upload, Users } from "lucide-react"
 import { useTheme } from "./theme-provider"
-import { exceedsMaxDimension, imageExtension, MAX_DIMENSION, MAX_FILES, MAX_IMAGE_BYTES, Photo, sumKnown } from "@/lib/crowd"
+import { exceedsMaxDimension, imageExtension, MAX_DIMENSION, MAX_FILES, MAX_IMAGE_BYTES, PAGE_SIZE, Photo, sumKnown } from "@/lib/crowd"
 import { PROMPT_PATTERN } from "@/lib/crowd"
 
 type FileInput = FileList | File[]
-type ImageResult = { photos: Photo[]; prompt: string; promptVersion?: string | null; analysisWarning?: string | null }
+type ImageResult = {
+    photos: Photo[]
+    prompt: string
+    promptVersion?: string | null
+    analysisWarning?: string | null
+    locationWarning?: string | null
+    page: number
+    pageSize: number
+    pages: number
+    total: number
+    start: number
+    end: number
+}
+const emptyPage = (): ImageResult => ({ photos: [], prompt: PROMPT_PATTERN, page: 1, pageSize: PAGE_SIZE, pages: 1, total: 0, start: 0, end: 0 })
 const SessionMap = dynamic(() => import("./session-map"), { ssr: false, loading: () => <p role="status">Loading session map...</p> })
 const tips = ["Estimating visible attendees and raised hands.", "Generating a caption for each photo.", "AI estimates may miss people who are obscured.", "Each photo is analyzed independently."]
 const display = (value: number | null | undefined) => value == null ? "Unavailable" : value.toLocaleString()
@@ -78,14 +91,35 @@ export function CrowdDashboard() {
     const [resetToken, setResetToken] = useState<string | null>(null)
     const [resetWarning, setResetWarning] = useState<string | null>(null)
     const [locationsLoading, setLocationsLoading] = useState(false)
+    const [page, setPage] = useState(1)
     const count = useQuery<{ count: number }>({ queryKey: ["file-count"], queryFn: () => fetchJson("/api/file-count"), retry: false, refetchOnWindowFocus: false })
-    const images = useQuery<ImageResult>({ queryKey: ["images"], queryFn: () => fetchJson("/api/images"), enabled: count.isSuccess, staleTime: Infinity, refetchOnWindowFocus: false, refetchOnReconnect: false, retry: false })
+    const images = useQuery<ImageResult>({
+        // One page per request, and the page is part of the key: going back to a page
+        // already visited is instant, and each page is analysed on demand.
+        queryKey: ["images", page],
+        queryFn: () => fetchJson(`/api/images?page=${page}`),
+        enabled: count.isSuccess,
+        staleTime: Infinity,
+        refetchOnWindowFocus: false,
+        refetchOnReconnect: false,
+        retry: false,
+    })
     const analyzing = isAnalyzing || images.isFetching
     const busy = isUploading || analyzing || isResetting || count.isPending
     const photos = images.data?.photos ?? []
     const selected = photos.find(photo => photo.path === selectedPath) ?? photos[0]
     const knownAttendees = photos.filter(photo => photo.attendees !== null).length
     const knownHands = photos.filter(photo => photo.hands !== null).length
+    const total = images.data?.total ?? 0
+    const pages = images.data?.pages ?? 1
+    const start = images.data?.start ?? 0
+    const end = images.data?.end ?? 0
+
+    // The server clamps a page past the end (a deleted library, a stale bookmark), so
+    // follow what it answered instead of paging into a hole.
+    useEffect(() => {
+        if (images.data && images.data.page !== page) setPage(images.data.page)
+    }, [images.data, page])
 
     useEffect(() => {
         if (!analyzing) { setElapsed(0); return }
@@ -98,8 +132,10 @@ export function CrowdDashboard() {
         setAnalyzing(true)
         try {
             const result = await count.refetch({ throwOnError: true })
-            if ((result.data?.count ?? 0) > 0) await client.refetchQueries({ queryKey: ["images"], type: "all" }, { throwOnError: true })
-            else client.setQueryData<ImageResult>(["images"], { photos: [], prompt: PROMPT_PATTERN })
+            // Invalidating the prefix refetches the one page on screen, not every page
+            // ever visited, and leaves the rest cached for an instant return.
+            if ((result.data?.count ?? 0) > 0) await client.invalidateQueries({ queryKey: ["images", page] })
+            else client.setQueryData<ImageResult>(["images", page], emptyPage())
         } finally { setAnalyzing(false) }
     }
 
@@ -143,6 +179,8 @@ export function CrowdDashboard() {
             })
             setSelectedPath(result.uploaded[0]); setAnalyzing(true); setUploading(false)
             setLocationWarning(result.locationWarning ?? null)
+            // New uploads are the newest photos, so they are on the first page.
+            setPage(1)
             await refreshAnalysis()
         } catch (problem) { setError(problem instanceof Error ? problem.message : "Upload failed.") }
         finally { setUploading(false); setAnalyzing(false); if (fileInput.current) fileInput.current.value = "" }
@@ -155,9 +193,10 @@ export function CrowdDashboard() {
             setResetToken(result.retryToken ?? null)
             setResetWarning(result.warning ?? null)
             if (result.photosCleared) {
-                client.setQueryData<ImageResult>(["images"], { photos: [], prompt: PROMPT_PATTERN })
+                client.setQueryData<ImageResult>(["images", page], emptyPage())
                 setSelectedPath(null)
                 setLocationWarning(null)
+                setPage(1)
             }
             await client.refetchQueries({ queryKey: ["file-count"] }, { throwOnError: true })
         } catch (problem) { setError(problem instanceof Error ? problem.message : "Clear failed.") }
@@ -167,8 +206,8 @@ export function CrowdDashboard() {
     async function refreshLocations() {
         setLocationsLoading(true)
         try {
-            const result = await fetchJson("/api/locations")
-            client.setQueryData<ImageResult>(["images"], current => current ? {
+            const result = await fetchJson(`/api/locations?page=${page}`)
+            client.setQueryData<ImageResult>(["images", page], current => current ? {
                 ...current, locationWarning: result.locationWarning ?? null,
                 photos: current.photos.map(photo => ({ ...photo, ...(result.locations.find((location: Photo) => location.path === photo.path) ?? {}) }))
             } : current)
@@ -188,15 +227,23 @@ export function CrowdDashboard() {
             {(error || count.error || images.error) && <section className="error-banner" role="alert"><span>{error || count.error?.message || images.error?.message}</span><button className="icon-button" aria-label="Retry loading photos" disabled={busy} onClick={() => { setError(null); void refreshAnalysis().catch(problem => setError(problem.message)) }}><RefreshCw size={18} /></button></section>}
             <section className="metrics-strip" aria-label="Photo summary">
                 <div><span><Camera size={17} /> Photos</span><strong>{count.isPending ? "..." : count.error ? "Unavailable" : display(count.data?.count ?? 0)}</strong><small>In the shared collection</small></div>
-                <div><span><Users size={17} /> Attendee estimates</span><strong>{display(sumKnown(photos, "attendees"))}</strong><small>{knownAttendees} of {photos.length} photos available</small></div>
-                <div><span><Hand size={17} /> Raised-hand estimates</span><strong>{display(sumKnown(photos, "hands"))}</strong><small>{knownHands} of {photos.length} photos available</small></div>
+                <div><span><Users size={17} /> Attendee estimates</span><strong>{display(sumKnown(photos, "attendees"))}</strong><small>{knownAttendees} of {photos.length} on this page</small></div>
+                <div><span><Hand size={17} /> Raised-hand estimates</span><strong>{display(sumKnown(photos, "hands"))}</strong><small>{knownHands} of {photos.length} on this page</small></div>
                 <p className="estimate-note">AI estimates, not attendance records.<br />Totals across photos are <strong>not unique attendees.</strong></p>
             </section>
-            <div className="section-heading"><h2>Session photos <span>{photos.length.toString().padStart(2, "0")}</span></h2><div className="toolbar"><button className="icon-button" disabled={busy || count.isPending} title="Re-analyze photos" aria-label="Re-analyze photos" onClick={() => void refreshAnalysis().catch(problem => setError(problem.message))}><RefreshCw size={18} /></button><button className="icon-button danger" title="Clear all photos" aria-label="Clear all photos" disabled={busy || !count.data?.count} onClick={() => confirmation.current?.showModal()}><Trash2 size={18} /></button></div></div>
-            {!photos.length ? analyzing || count.isPending ? <div className="skeleton-layout" aria-label="Loading photo analysis"><div className="skeleton" /><div className="skeleton" /></div> : <section className="empty-state"><Camera size={44} strokeWidth={1.2} /><h3>Your next session starts here.</h3><p>No analyzed photos yet.</p><button className="primary-button" disabled={busy} onClick={() => fileInput.current?.click()}><ImagePlus size={18} /> Add session photos</button></section> : <section className="photo-workspace" aria-busy={analyzing}>
-                <div className="photo-list"><table><thead><tr><th>Photo</th><th>Attendees</th><th>Hands up</th></tr></thead><tbody>{photos.map((photo, index) => <tr key={photo.path} className={selected?.path === photo.path ? "selected" : ""}><td><button className="photo-select" aria-pressed={selected?.path === photo.path} onClick={() => setSelectedPath(photo.path)}><PhotoImage photo={photo} thumbnail /><span><strong>Session {String(index + 1).padStart(2, "0")}</strong><small title={photo.path}>{photo.path}</small></span></button></td><td>{display(photo.attendees)}</td><td>{photo.percentage === null ? "Unavailable" : `${photo.percentage}%`}</td></tr>)}</tbody></table></div>
+            <div className="section-heading"><h2>Session photos <span>{total ? `${start}–${end} of ${total}` : "00"}</span></h2><div className="toolbar"><button className="icon-button" disabled={busy || count.isPending} title="Re-analyze this page" aria-label="Re-analyze this page" onClick={() => void refreshAnalysis().catch(problem => setError(problem.message))}><RefreshCw size={18} /></button><button className="icon-button danger" title="Clear all photos" aria-label="Clear all photos" disabled={busy || !count.data?.count} onClick={() => confirmation.current?.showModal()}><Trash2 size={18} /></button></div></div>
+            {!photos.length ? analyzing || count.isPending ? <div className="skeleton-layout" aria-label="Loading photo analysis"><div className="skeleton" /><div className="skeleton" /></div> : <section className="empty-state"><Camera size={44} strokeWidth={1.2} /><h3>Your next session starts here.</h3><p>No analyzed photos yet.</p><button className="primary-button" disabled={busy} onClick={() => fileInput.current?.click()}><ImagePlus size={18} /> Add session photos</button></section> : <><section className="photo-workspace" aria-busy={analyzing}>
+                <div className="photo-list"><table><thead><tr><th>Photo</th><th>Attendees</th><th>Hands up</th></tr></thead><tbody>{photos.map((photo, index) => <tr key={photo.path} className={selected?.path === photo.path ? "selected" : ""}><td><button className="photo-select" aria-pressed={selected?.path === photo.path} onClick={() => setSelectedPath(photo.path)}><PhotoImage photo={photo} thumbnail /><span><strong>Session {String(start + index).padStart(2, "0")}</strong><small title={photo.path}>{photo.path}</small></span></button></td><td>{display(photo.attendees)}</td><td>{photo.percentage === null ? "Unavailable" : `${photo.percentage}%`}</td></tr>)}</tbody></table></div>
                 {selected && <article className="photo-detail" key={selected.path}><div className="detail-title"><h3>Selected photo</h3><span className="estimate-tag">AI ESTIMATE</span></div><PhotoImage photo={selected} /><p className="caption">{selected.caption || "Caption unavailable."}</p><div className="detail-metrics"><div><span>Visible attendees</span><strong>{display(selected.attendees)}</strong><span>Raised hands</span><strong>{display(selected.hands)}</strong></div><div className="donut-block"><div className="donut" role="img" aria-label={selected.percentage === null ? "Hands-up percentage unavailable" : `${selected.percentage}% of visible attendees have raised hands`} style={{ background: `conic-gradient(var(--teal) ${(selected.percentage ?? 0) * 3.6}deg, var(--line) 0deg)` }}><div><strong>{selected.percentage === null ? "N/A" : `${selected.percentage}%`}</strong><span>HANDS UP</span></div></div><small>{selected.percentage === null ? "Undefined or unavailable" : "Share of visible attendees"}</small></div></div><p className="detail-note">Estimates can be inaccurate. Hands up is not a general measure of engagement.</p></article>}
-            </section>}
+            </section>
+            {pages > 1 && <nav className="pager" aria-label="Photo pages">
+                <span>Showing {start}–{end} of {total}</span>
+                <div>
+                    <button className="icon-button" aria-label="Previous page" title="Previous page" disabled={busy || page <= 1} onClick={() => setPage(page - 1)}><ChevronLeft size={18} /></button>
+                    <span className="pager-page">Page {page} of {pages}</span>
+                    <button className="icon-button" aria-label="Next page" title="Next page" disabled={busy || page >= pages} onClick={() => setPage(page + 1)}><ChevronRight size={18} /></button>
+                </div>
+            </nav>}</>}
             {resetWarning && <section className="error-banner" role="alert">{resetWarning}<button className="secondary-button" disabled={busy} onClick={() => void reset()}>Retry cleanup</button></section>}
             <section className="map-section"><div className="section-heading"><h2>Session map</h2><button className="icon-button" aria-label="Refresh locations only" disabled={locationsLoading || busy} onClick={() => void refreshLocations()}><RefreshCw size={18} /></button></div>
                 {(locationWarning || images.data?.analysisWarning) && <p className="error-banner" role="alert">{locationWarning || images.data?.analysisWarning}</p>}

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import sharp from "sharp"
-import { exceedsMaxDimension, imageExtension, normalizeAnalysis, percentageOf, safeImagePath, sumKnown, MAX_DIMENSION, MAX_IMAGE_BYTES } from "@/lib/crowd"
+import { exceedsMaxDimension, imageExtension, normalizeAnalysis, pageWindow, percentageOf, PAGE_SIZE, safeImagePath, sumKnown, MAX_DIMENSION, MAX_IMAGE_BYTES } from "@/lib/crowd"
 import { validateImage } from "@/lib/validate-image"
 
 describe("photo estimates", () => {
@@ -19,6 +19,26 @@ describe("photo estimates", () => {
         expect(normalizeAnalysis({ total_attendees: 3, raised_hands: 5 }).hands).toBeNull()
         expect(normalizeAnalysis({ total_attendees: -1 }).attendees).toBeNull()
         expect(normalizeAnalysis(null)).toEqual({ attendees: null, hands: null, caption: null })
+    })
+})
+
+describe("photo paging", () => {
+    it("cuts the list into pages and reports the range on screen", () => {
+        expect(pageWindow(340, 1)).toEqual({ page: 1, pageSize: PAGE_SIZE, pages: 29, start: 1, end: PAGE_SIZE })
+        expect(pageWindow(340, 2)).toMatchObject({ page: 2, pages: 29, start: 13, end: 24 })
+        expect(pageWindow(340, 29)).toMatchObject({ page: 29, start: 337, end: 340 })
+    })
+    it("clamps what the URL asks for instead of trusting it", () => {
+        // A page past the end lands on the last page, so a stale bookmark still works.
+        expect(pageWindow(30, 99)).toMatchObject({ page: 3, start: 25, end: 30 })
+        expect(pageWindow(30, 0)).toMatchObject({ page: 1 })
+        expect(pageWindow(30, "two" as never)).toMatchObject({ page: 1 })
+        expect(pageWindow(30, 1, 999)).toMatchObject({ pageSize: 48, pages: 1 })
+        expect(pageWindow(30, 1, -5)).toMatchObject({ pageSize: PAGE_SIZE })
+    })
+    it("reports zero for an empty library and never a page below one", () => {
+        expect(pageWindow(0, 1)).toEqual({ page: 1, pageSize: PAGE_SIZE, pages: 1, start: 0, end: 0 })
+        expect(pageWindow(0, 7)).toMatchObject({ page: 1, start: 0, end: 0 })
     })
 })
 

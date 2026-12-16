@@ -40,7 +40,7 @@ describe("crowd API", () => {
             path === "cached.JPG" ? { total_attendees: 12, raised_hands: 3, caption: "Cached" } : null
         )
         analyzePhoto.mockResolvedValueOnce({ total_attendees: 30, raised_hands: 6, caption: "Fresh" })
-        const response = await images()
+        const response = await images(new Request("http://localhost/api/images"))
         expect(response.status).toBe(200)
         const body = await response.json()
         expect(body.photos[0].attendees).toBe(12)
@@ -59,10 +59,46 @@ describe("crowd API", () => {
         currentPromptVersion.mockResolvedValueOnce(null)
         storage.listPhotos.mockResolvedValue([{ path: "cached.JPG", size: 10, modified: new Date("2026-09-21T00:00:00Z") }])
         storage.getCachedResult.mockResolvedValue({ total_attendees: 12, raised_hands: 3, caption: "Cached" })
-        const body = await (await images()).json()
+        const body = await (await images(new Request("http://localhost/api/images"))).json()
         expect(storage.getCachedResult).toHaveBeenCalledWith("cached.JPG", null)
         expect(body.photos[0].attendees).toBe(12)
         expect(body.promptVersion).toBeNull()
+    })
+    it("reads and analyses only the requested page", async () => {
+        const photos = Array.from({ length: 30 }, (_, index) => ({
+            path: `photo-${String(index).padStart(2, "0")}.jpg`,
+            size: 1,
+            modified: new Date(2026, 0, 1, 0, 30 - index),
+        }))
+        storage.listPhotos.mockResolvedValue(photos)
+        storage.getCachedResult.mockResolvedValue({ total_attendees: 5, raised_hands: 1, caption: "Cached" })
+
+        const body = await (await images(new Request("http://localhost/api/images?page=2&pageSize=12"))).json()
+
+        expect(body.photos).toHaveLength(12)
+        expect([body.page, body.pageSize, body.pages, body.total, body.start, body.end]).toEqual([2, 12, 3, 30, 13, 24])
+        expect(body.photos[0].path).toBe("photo-12.jpg")
+        // The other eighteen photos are never touched: no HEAD, no cache read.
+        expect(storage.photoMeta).toHaveBeenCalledTimes(12)
+        expect(storage.getCachedResult).toHaveBeenCalledTimes(12)
+        expect(analyzePhoto).not.toHaveBeenCalled()
+    })
+    it("clamps a page past the end and a page size past the maximum", async () => {
+        storage.listPhotos.mockResolvedValue(
+            Array.from({ length: 30 }, (_, index) => ({ path: `photo-${index}.jpg`, size: 1, modified: new Date() })),
+        )
+        storage.getCachedResult.mockResolvedValue({ total_attendees: 5 })
+
+        const body = await (await images(new Request("http://localhost/api/images?page=99&pageSize=999"))).json()
+
+        expect([body.page, body.pageSize, body.pages, body.start, body.end]).toEqual([1, 48, 1, 1, 30])
+        expect(storage.photoMeta).toHaveBeenCalledTimes(30)
+    })
+    it("reports an empty library without inventing a first row", async () => {
+        storage.listPhotos.mockResolvedValue([])
+        const body = await (await images(new Request("http://localhost/api/images?page=4"))).json()
+        expect([body.photos.length, body.page, body.pages, body.total, body.start, body.end]).toEqual([0, 1, 1, 0, 0, 0])
+        expect(storage.photoMeta).not.toHaveBeenCalled()
     })
     it("requires explicit reset confirmation", async () => {
         expect((await reset(new Request("http://localhost/api/reset", { method: "POST" }))).status).toBe(403)

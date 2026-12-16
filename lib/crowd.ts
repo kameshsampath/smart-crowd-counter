@@ -1,6 +1,45 @@
 export const MAX_IMAGE_BYTES = 3_750_000
 export const MAX_DIMENSION = 8000
 export const MAX_FILES = 4
+/** One page of the photo list. Four uploads at a time, so twelve is three uploads. */
+export const PAGE_SIZE = 12
+/** A page larger than this buys nothing: the list is read by a person. */
+export const MAX_PAGE_SIZE = 48
+
+export type PageWindow = { page: number; pageSize: number; pages: number; start: number; end: number }
+
+/**
+ * Where one page starts and ends, given how many photos exist.
+ *
+ * Requested values come from a URL, so everything is clamped rather than trusted: a
+ * page past the end lands on the last page, which keeps a stale bookmark useful, and a
+ * nonsense size falls back to the default instead of returning the whole library.
+ * `start` and `end` are 1-based and inclusive, ready for "showing 13-24 of 340"; an
+ * empty library reports 0 for both.
+ */
+export function pageWindow(total: number, requestedPage: unknown, requestedSize: unknown = PAGE_SIZE): PageWindow {
+    const pageSize = clampSize(requestedSize)
+    const pages = Math.max(1, Math.ceil(total / pageSize))
+    const page = Math.min(pages, clampPage(requestedPage))
+    return {
+        page,
+        pageSize,
+        pages,
+        start: total === 0 ? 0 : (page - 1) * pageSize + 1,
+        end: Math.min(total, page * pageSize),
+    }
+}
+
+function clampSize(value: unknown): number {
+    const size = Math.trunc(Number(value))
+    if (!Number.isFinite(size) || size < 1) return PAGE_SIZE
+    return Math.min(MAX_PAGE_SIZE, size)
+}
+
+function clampPage(value: unknown): number {
+    const page = Math.trunc(Number(value))
+    return Number.isFinite(page) && page >= 1 ? page : 1
+}
 
 export const PROMPT_PATTERN = `POST /analyze  (ADK agent service)
 {
