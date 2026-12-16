@@ -5,12 +5,12 @@
 ![Python](https://img.shields.io/badge/python-%3E%3D3.12-3776AB?logo=python)
 ![Next.js](https://img.shields.io/badge/Next.js-16-00000?logo=next.js)
 ![React](https://img.shields.io/badge/React-19-61DAFB?logo=react)
-![Apache Iceberg](https://img.shields.io/badge/Iceberg%20table-format%20v2-3F8AA0?logo=apache)
+![Apache Iceberg](https://img.shields.io/badge/Apache%20Iceberg%20%20v2-3F8AA0?logo=apache-iceberg)
 [![Docker](https://img.shields.io/badge/docker-compose-2496ED?logo=docker)](docker-compose.yml)
 
 Upload conference session photos and get estimates of attendee count, raised hands, and a caption for each photo. Everything runs on your own machine: a Google ADK agent calls a local vision model through LM Studio (the default) or Ollama, and photos are stored in RustFS. A map shows where each photo was taken, from EXIF GPS.
 
-That stack is the whole demo and runs from `docker compose up`. On top of it, and only from a checkout, the app can keep every model run in an Apache Iceberg table: that upgrade is what makes the library queryable across photos. Start with [Run it](#run-it); read [What you get](#what-you-get) when you want the second tier.
+That stack is the whole demo and runs from `docker compose up`. On top of it, and only from a checkout, the app can keep every model run in an Apache Iceberg table: that upgrade is what makes the library queryable across photos. Want the commands only, in order, with a check between each step? [**Quickstart**](docs/quickstart.md). Otherwise start with [Run it](#run-it), and read [What you get](#what-you-get) when you want the second tier.
 
 ## Run it
 
@@ -21,6 +21,7 @@ Prerequisites:
 
   ```sh
   lms get qwen/qwen2.5-vl-7b   # ~5.5 GB; add --select to pick a smaller quantization
+  lms load qwen/qwen2.5-vl-7b  # downloads and loads are separate steps
   lms server start             # OpenAI-compatible API on :1234
   ```
 
@@ -73,7 +74,7 @@ env-check: ready
 ```
 
 > [!IMPORTANT]
-> A model that is downloaded but not loaded fails this check. `lms load qwen/qwen2.5-vl-7b` loads it, `lms server start` serves it on :1234. With `LLM_PROVIDER=ollama` the same check reads `ollama list` and `ollama ps`, where a model that is not loaded yet is a note rather than a failure: Ollama loads it on first use.
+> A model that is downloaded but not loaded fails this check, which is why `lms load` appears beside `lms get` above: they are two commands, not one. With `LLM_PROVIDER=ollama` the same check reads `ollama list` and `ollama ps`, where a model that is not loaded yet is a note rather than a failure: Ollama loads it on first use.
 
 ### Quick sanity check with `data/`
 
@@ -272,6 +273,7 @@ The web app talks to storage through `@aws-sdk/client-s3` and the agent through 
 
 ## Further reading
 
+- [Quickstart](docs/quickstart.md) - clone to first question in seven steps, each with a check before the next
 - [Why Apache Iceberg](docs/why-apache-iceberg.md) - what a table format adds to an inference pipeline, and when one JSON file per photo is the right answer
 - [Analysis history](docs/analysis-history.md) - turning the second tier on, generating a corpus to feed it, and what each row carries
 - [Ask the history](docs/ask-the-history.md) - a question, one reviewed `SELECT`, and no model-written SQL
@@ -280,7 +282,7 @@ The web app talks to storage through `@aws-sdk/client-s3` and the agent through 
 ## References
 
 - [Google ADK documentation](https://google.github.io/adk-docs/) - the agent framework
-- [LM Studio](https://lmstudio.ai/) - local model server and GUI; the default runtime, with the `lms` CLI for `lms get` and `lms server start`
+- [LM Studio](https://lmstudio.ai/) - local model server and GUI; the default runtime, with the `lms` CLI for `lms get`, `lms load` and `lms server start`
 - [Ollama](https://ollama.com/) - alternative local model runtime
 - [tensor-tamer](https://github.com/kameshsampath/tensor-tamer) - ranks GGUF and MLX models that fit your memory budget, with the sizing math and the `lms` command to serve the pick, when you want to swap in a different vision model
 - [RustFS](https://rustfs.com/) - Apache-2.0, S3-compatible object storage; image pinned to `1.0.7`, which is the server release, not the table format
