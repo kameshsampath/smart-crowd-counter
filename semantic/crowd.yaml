@@ -1,0 +1,62 @@
+# The semantic model the chat is allowed to talk to.
+#
+# Shaped to Apache Ossie 0.1.1 -- datasets, dimensions, metrics -- but read by this
+# app with one small YAML loader rather than Ossie tooling, because 0.2.0 is still in
+# development. Nothing here is SQL: a metric is a name over a column expression, and
+# `lib/semantic.ts` compiles the query. A model that can fill in a name from a closed
+# set cannot invent a join, a subquery or a function call, which is the point.
+#
+# Ossie core 0.1.1 has no field for a time dimension's formatting, so `time` is the one
+# extension here: a column the query layer may bucket by day, week or month.
+version: "0.1.1"
+name: crowd
+description: Crowd estimates from a local vision model, one row per analysis run.
+
+datasets:
+  - name: analyses
+    description: >-
+      One row per model run over one photo. Repeats of the same photo are separate
+      rows, because the model is not deterministic; a row appears when the model ran,
+      not when someone opened the photo.
+    table: crowd.analyses
+    primary_key: run_id
+    dimensions:
+      - name: city
+        description: Where the photo was taken, resolved from its GPS.
+      - name: prompt_version
+        description: The instructions in force when the model ran.
+      - name: provider
+        description: The runtime that served the model.
+      - name: model
+        description: The model weights that produced the answer.
+      - name: photo_path
+        description: The photo in the snaps bucket. The join key to the corpus manifest.
+      - name: run_id
+        description: One analysis attempt.
+      - name: captured_at
+        description: >-
+          The camera's own clock, no time zone. Null when the photo carries no EXIF
+          date, and such rows fall in no day bucket at all.
+        time: true
+      - name: analyzed_at
+        description: When the model ran, as an instant.
+        time: true
+    metrics:
+      - name: photos
+        description: Analyses recorded, one per model run.
+        expression: count(*)
+      - name: average_attendees
+        description: Mean estimated people in frame.
+        expression: avg(attendees)
+      - name: total_attendees
+        description: Sum of estimated people in frame.
+        expression: sum(attendees)
+      - name: max_attendees
+        description: The busiest single photo.
+        expression: max(attendees)
+      - name: average_percentage
+        description: Mean share of people with a hand up.
+        expression: avg(percentage)
+      - name: average_latency_ms
+        description: What one run cost in time.
+        expression: avg(latency_ms)

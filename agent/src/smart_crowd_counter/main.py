@@ -27,6 +27,7 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 import boto3
+import litellm
 from botocore.config import Config
 from fastapi import FastAPI
 from fastapi.responses import JSONResponse
@@ -367,3 +368,41 @@ async def analyze(request: AnalyzeRequest):
 def main() -> None:
     import uvicorn
     uvicorn.run(app, host="0.0.0.0", port=int(os.environ.get("PORT", "8000")))
+
+
+class ResolveRequest(BaseModel):
+    prompt: str
+    question: str
+
+
+@app.post("/resolve")
+async def resolve(request: ResolveRequest):
+    """One model call that turns a question into the app's structured query.
+
+    A gauge, not an agent loop. The prompt the app sends already carries the closed set
+    of metric and dimension names, and the app decides whether the answer uses them; this
+    endpoint only reports what the model said. That keeps validation next to the model
+    file, where a refusal can name the allowed values, and keeps SQL somewhere a model
+    cannot reach it.
+    """
+    kwargs = resolve_model(LLM_PROVIDER, AGENT_MODEL)
+    try:
+        response = await litellm.acompletion(
+            messages=[
+                {"role": "system", "content": request.prompt},
+                {"role": "user", "content": request.question},
+            ],
+            temperature=0,
+            **kwargs,
+        )
+        text = response.choices[0].message.content or ""
+    except Exception as exc:  # noqa: BLE001
+        logger.error("resolve failed: %s", exc)
+        return JSONResponse({"error": "the model could not answer"}, status_code=502)
+
+    parsed = parse_analysis(text)
+    if "refuse" in parsed and len(parsed) == 1:
+        return {"refuse": str(parsed["refuse"])}
+    if not parsed:
+        return JSONResponse({"error": "the model did not answer with JSON"}, status_code=502)
+    return {"query": parsed}

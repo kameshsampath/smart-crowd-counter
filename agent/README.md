@@ -20,6 +20,7 @@ uv run smart-crowd-counter-agent
 
 - `GET /health` — Returns `{ "status": "ok", "provider": ..., "model": ..., "base_url": ..., "prompt_version": ... }`
 - `POST /analyze` — Accepts `{ "path": "photo.jpg", "image_base64": "..." }` and returns `{ "total_attendees", "raised_hands", "percentage_with_hands_up", "caption", "prompt_version" }`
+- `POST /resolve` — Accepts `{ "prompt": "...", "question": "..." }` and returns the model's raw JSON, `{ "query": {...} }` or `{ "refuse": "..." }`. One chat call at temperature 0: the daily-questions prompt travels with the request, and the web app validates the answer against `semantic/crowd.yaml`. A gauge, not an agent loop, so a model never decides what SQL runs
 
 ## The prompt
 

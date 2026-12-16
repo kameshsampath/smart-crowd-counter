@@ -7,6 +7,7 @@ import { ArrowUpRight, Camera, Check, ChevronDown, ChevronLeft, ChevronRight, Co
 import { useTheme } from "./theme-provider"
 import { exceedsMaxDimension, imageExtension, MAX_DIMENSION, MAX_FILES, MAX_IMAGE_BYTES, PAGE_SIZE, Photo, sumKnown } from "@/lib/crowd"
 import { PROMPT_PATTERN } from "@/lib/crowd"
+import { AskPanel } from "./ask-panel"
 
 type FileInput = FileList | File[]
 type ImageResult = {
@@ -249,6 +250,7 @@ export function CrowdDashboard() {
                 {(locationWarning || images.data?.analysisWarning) && <p className="error-banner" role="alert">{locationWarning || images.data?.analysisWarning}</p>}
                 {locationsLoading || analyzing ? <p role="status">Loading locations...</p> : <SessionMap photos={photos} selectedPath={selected?.path} onSelect={setSelectedPath} />}
             </section>
+            <AskPanel />
             <details className="under-hood"><summary><span>Under the hood</span><ChevronDown size={18} /></summary><div className="code-columns"><section><div className="code-heading"><h3>Agent analysis pattern <code className="prompt-version">{images.data?.promptVersion ? `prompt v${images.data.promptVersion}` : "prompt version unavailable"}</code></h3><CopyButton text={images.data?.prompt || PROMPT_PATTERN} /></div><pre>{images.data?.prompt || PROMPT_PATTERN}</pre></section><section><div className="code-heading"><h3>Selected result</h3>{selected && <CopyButton text={JSON.stringify(selected, null, 2)} />}</div><pre>{selected ? JSON.stringify(selected, null, 2) : "No photo selected."}</pre></section></div></details>
             <footer><span>SMART CROWD COUNTER</span><span>Google ADK / Local Vision</span><span>© 2026 Kamesh Sampath · Apache-2.0</span></footer>
         </main>

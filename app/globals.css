@@ -931,3 +931,30 @@ footer {
         scroll-behavior: auto !important;
     }
 }
+/* Ask the history: a question, the rows, and the SQL they came from. */
+.ask-panel { display: grid; gap: 0.75rem; }
+.ask-form { display: flex; gap: 0.5rem; }
+.ask-form input {
+    flex: 1; min-width: 0; padding: 0.6rem 0.75rem; border: 1px solid var(--line);
+    border-radius: 0.5rem; background: var(--surface); color: var(--fg); font: inherit;
+}
+.ask-suggestions { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+.ask-chip {
+    padding: 0.3rem 0.6rem; border: 1px solid var(--line); border-radius: 999px;
+    background: transparent; color: var(--muted); font-size: 0.78rem; cursor: pointer;
+}
+.ask-chip:hover:not(:disabled) { color: var(--fg); border-color: var(--teal); }
+.ask-answer { display: grid; gap: 0.6rem; }
+.ask-answer table { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
+.ask-answer th, .ask-answer td { padding: 0.4rem 0.55rem; border-bottom: 1px solid var(--line); text-align: left; }
+.ask-answer th { color: var(--muted); font-weight: 600; }
+.ask-refusal { color: var(--danger); font-size: 0.9rem; }
+.ask-empty, .ask-note { color: var(--muted); font-size: 0.78rem; }
+.ask-sql summary { display: flex; align-items: center; gap: 0.5rem; cursor: pointer; color: var(--muted); font-size: 0.82rem; }
+.ask-sql pre {
+    margin-top: 0.45rem; padding: 0.7rem; overflow-x: auto; border-radius: 0.5rem;
+    background: var(--surface); color: var(--fg); font-size: 0.78rem; line-height: 1.45;
+}
+.ask-copied { color: var(--teal); font-size: 0.78rem; }
+.spin { animation: spin 1s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
