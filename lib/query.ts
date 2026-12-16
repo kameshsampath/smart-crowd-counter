@@ -163,7 +163,10 @@ export function compileQuery(model: SemanticModel, query: StructuredQuery): Comp
     for (const name of query.metrics) {
         const metric = metricNamed(dataset, name)
         const expression = checkedExpression(metric.expression)
-        select.push(`${expression} AS ${metric.name}`)
+        // An average is the only aggregate here that can land on a long tail of decimals,
+        // and a row of 17.253333333 reads as false precision for an AI estimate. Two
+        // decimals; counts and sums are integers and are left alone.
+        select.push(`${expression.startsWith("avg(") ? `round(${expression}, 2)` : expression} AS ${metric.name}`)
         columns.push(metric.name)
     }
 

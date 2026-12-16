@@ -58,13 +58,25 @@ describe("Compiled SQL", () => {
     it("is built from names the model declares, and ends with a limit", () => {
         const { sql, columns } = compile({ metrics: ["photos", "average_attendees"], dimensions: ["city"], orderBy: { metric: "photos", direction: "desc" }, limit: 10 })
         expect(sql).toBe([
-            "SELECT city, count(*) AS photos, avg(attendees) AS average_attendees",
+            "SELECT city, count(*) AS photos, round(avg(attendees), 2) AS average_attendees",
             "FROM crowd.analyses",
             "GROUP BY city",
             "ORDER BY photos DESC",
             "LIMIT 10",
         ].join("\n"))
         expect(columns).toEqual(["city", "photos", "average_attendees"])
+    })
+
+    it("rounds an average to two decimals and leaves counts and sums alone", () => {
+        const averaged = compile({ metrics: ["average_attendees", "average_percentage"] })
+        expect(averaged.sql).toContain("round(avg(attendees), 2)")
+        expect(averaged.sql).toContain("round(avg(percentage), 2)")
+
+        const whole = compile({ metrics: ["photos", "total_attendees", "max_attendees"] })
+        expect(whole.sql).toContain("count(*) AS photos")
+        expect(whole.sql).toContain("sum(attendees) AS total_attendees")
+        expect(whole.sql).toContain("max(attendees) AS max_attendees")
+        expect(whole.sql).not.toContain("round(")
     })
 
     it("buckets a wall clock with no zone conversion", () => {
