@@ -32,13 +32,15 @@
 }
 
 /* Selection is a halo, drawn with box-shadow so the dot keeps its size and never shifts
-   its neighbours. The dot keeps its colour: a colour change read as an alarm.
-   One ring, in --teal, because that is the part that carries contrast against the canvas
-   (5.65 light, 9.49 dark). A --tint ring inside it measured 1.1 and 1.44, so it drew
-   nothing and only made the halo two steps wide. */
+   its neighbours. The dot keeps its colour and its --ink ring.
+
+   Dark red, like the mark this map used before the callout detour: --danger is #a33228
+   on the light theme, which is the same intent as the old #9a431d but themed. The old
+   value was hardcoded and measured 2.55:1 against the dark canvas, so on dark it drew
+   nearly nothing; --danger's own dark value is #ffada2, at 9.36:1. */
 .session-pin.active {
     box-shadow:
-        0 0 0 4px var(--teal),
+        0 0 0 4px var(--danger),
         0 1px 3px rgb(0 0 0 / 0.35);
 }
 
