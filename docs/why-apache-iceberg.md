@@ -156,7 +156,7 @@ One row per run, not one row per photo.
 |---|---|---|---|
 | `run_id` | string | | One id per attempt, so repeats of a photo stay distinct |
 | `photo_path` | string | | The input. Keep the bytes in object storage, not in the table |
-| `captured_at` | timestamp | `day(captured_at)` | When the photo was taken, from EXIF. The first partition |
+| `captured_at` | timestamp | `day(captured_at)` | When the photo was taken, from EXIF, as the camera's local wall clock. The first partition |
 | `city` | string | `identity(city)`, optional | Add it only when queries filter by city |
 | `analyzed_at` | timestamp | | When the model ran. Keeps input time separate from processing time |
 | `provider`, `model` | string | not at first, see 2.1 | Which runtime and which weights produced this row |
@@ -168,6 +168,8 @@ One row per run, not one row per photo.
 
 > [!WARNING]
 > Use `TIMESTAMP`, not `TIMESTAMPTZ`, for a partition column unless every writer shares one time zone. Partition values are computed from the session's zone, so a writer in another zone writes into the wrong partition and reports no error.
+>
+> A wall clock read from a file has the same trap in different clothes. EXIF records a date and a time with no zone, so every parser supplies one, and the parser's zone is the reading machine's. The same photo is then 03:30Z on a laptop in India and 06:00Z on one in Kenya, and a `TIMESTAMPTZ` column puts the two in different days. Store such a value as a plain `TIMESTAMP` and call it what it is: camera local time. A writer that converts nothing, with its session set to UTC, then writes the same bytes everywhere. "The day of the session" means the clock on the wall, not an instant, so this is also the more useful answer.
 
 ### The same thing in SQL
 
