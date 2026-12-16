@@ -74,6 +74,10 @@ Checks 5 and 6 are the risky pair: the vendor implements `add-spec` and `set-def
 
 Then: format version 2, so every client reads it, and an `analyses` table with `run_id`, `photo_path`, `captured_at` (`TIMESTAMP`, the camera local wall clock: EXIF has no zone), `analyzed_at`, `provider`, `model`, `max_dimension`, `prompt_version`, `attendees`, `hands`, `percentage`, `caption`, `latency_ms`. `run_id` exists because the model is not deterministic: a repeat of the same photo is a new row, not an overwrite, so the spread is visible. The writer sits behind one module with `ICEBERG_ENABLED=false` by default, so a clone with no table bucket behaves exactly as today.
 
+A photo with no EXIF date keeps `captured_at` **null**. Borrowing the upload time was considered and rejected: `analyzed_at` already records when the model ran, so the fallback would put the same instant in two columns and label one of them "when the photo was taken". `day(captured_at)` then files those rows under a null partition, which a date filter skips in silence, so B3 ships the query pair: per-day totals, and `WHERE captured_at IS NULL` to list what the filter dropped. The synthetic manifest keeps the true date and the row keeps what the file could say; join them on `photo_path`, never substitute, or the gap stops being measurable.
+
+Untested on this pair: writing a null partition value. Every spike row had a non-null day, and the catalog answers a commit it does not implement with `400`, so check `day(null)` in the first hour rather than designing queries around it.
+
 ### B4 — Evolution
 
 One partition-spec change, adding `city` or `model` depending on what the queries filter on, and one schema change adding a column. Both happen on a table that already holds rows, and both are proven by reading the old rows afterwards. `mise run iceberg-demo` prints files and manifests planned before and after, which is the honest metric; wall-clock claims at this size are not measurable and are not made. Also `docs/why-apache-iceberg.md`, problem by problem, with the cases where Apache Iceberg is the wrong tool.

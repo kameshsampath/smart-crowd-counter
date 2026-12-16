@@ -156,7 +156,7 @@ One row per run, not one row per photo.
 |---|---|---|---|
 | `run_id` | string | | One id per attempt, so repeats of a photo stay distinct |
 | `photo_path` | string | | The input. Keep the bytes in object storage, not in the table |
-| `captured_at` | timestamp | `day(captured_at)` | When the photo was taken, from EXIF, as the camera's local wall clock. The first partition |
+| `captured_at` | timestamp | `day(captured_at)` | When the photo was taken, from EXIF, as the camera's local wall clock. Null when the file carries no date, never filled from the upload time. The first partition |
 | `city` | string | `identity(city)`, optional | Add it only when queries filter by city |
 | `analyzed_at` | timestamp | | When the model ran. Keeps input time separate from processing time |
 | `provider`, `model` | string | not at first, see 2.1 | Which runtime and which weights produced this row |
