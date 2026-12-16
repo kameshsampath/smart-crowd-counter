@@ -61,6 +61,10 @@ AWS_DEFAULT_REGION = "us-east-1"
 description = "All fast sensors: S3-only guard, doc budgets, shellcheck, typecheck, unit tests"
 depends = ["check-s3-only", "check-doc-size", "shellcheck", "typecheck", "test"]
 
+[tasks.corpus]
+description = "Generate a synthetic photo corpus with manifest.json into .corpus/ (COUNT=24 SEED=20260109, OUT to change directory)"
+run = 'node scripts/generate-sample-photos.mjs --count "${COUNT:-24}" --seed "${SEED:-20260109}" --out "${OUT:-.corpus}"'
+
 [tasks.check-doc-size]
 description = "Keep instruction files inside their token budget (SKILL.md 150 lines, references 300)"
 run = 'bash scripts/harness/check-doc-size.sh'

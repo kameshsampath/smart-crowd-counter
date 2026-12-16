@@ -49,4 +49,6 @@ __pycache__/
 .aws/
 .harness/
 .venv
+# Generated photo corpora: 56 KB a photo, so a few hundred fill a repository.
+/.corpus
 .vscode

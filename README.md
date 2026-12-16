@@ -183,7 +183,7 @@ sequenceDiagram
 ## Features
 
 - Upload JPG, JPEG, or PNG photos, up to 4 at a time, 3.75 MB and 8000 x 8000 px each. Oversized photos are rejected in the browser before upload.
-- Eight synthetic sample photos in `data/` (CC0, illustrated figures, no real people) to demo the app before any real photo exists.
+- Eight synthetic sample photos in `data/` (CC0, illustrated figures, no real people) to demo the app before any real photo exists. `mise run corpus` generates a larger set into `.corpus/`, with `manifest.json` ground truth and the five edge cases (empty room, occlusion, low light, no GPS, no datetime) that the happy path never produces. See [`data/README.md`](data/README.md).
 - Per-photo attendee and raised-hand estimates and a caption, from one vision-model call per photo. Results are cached, so repeat views are free.
 - Dashboard with a hands-up donut chart and light and dark themes.
 - Session map with GPS pins from EXIF, linked back to the source photo.

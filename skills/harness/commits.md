@@ -7,7 +7,7 @@ Conventional Commits, one phase per series.
 ```
 
 Types: `build`, `chore`, `docs`, `feat`, `fix`, `refactor`, `test`.
-Scopes in use: `storage`, `dev`, `config`, `app`, `agent`, `harness`, `iceberg`.
+Scopes in use: `storage`, `dev`, `config`, `app`, `agent`, `harness`, `iceberg`, `corpus`.
 
 ## Message shape
 

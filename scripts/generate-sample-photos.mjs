@@ -4,11 +4,21 @@
 // them, so there is no third-party image licence and no likeness to clear. See
 // data/README.md for the licence of the generated files.
 //
+// Every run writes manifest.json beside the photos: the ground truth the generator
+// drew, in a form a script can read. The eight files in data/ were drawn before the
+// manifest existed, so their exact hand count is not recorded there.
+//
 // Usage:
-//   node scripts/generate-sample-photos.mjs                 # new random GPS every run
+//   node scripts/generate-sample-photos.mjs                 # the eight demo photos, into data/
 //   node scripts/generate-sample-photos.mjs --seed 42       # reproducible
 //   node scripts/generate-sample-photos.mjs --out /tmp/x    # write elsewhere
+//   node scripts/generate-sample-photos.mjs --count 300     # a corpus, into .corpus/
+//
+// With --count the run is a corpus: the five edge cases come first (empty room,
+// occlusion, low light, no GPS, no datetime), the rest are ordinary crowds, and the
+// photos are grouped into sessions so a query can average over a session.
 
+import { createHash } from "node:crypto"
 import { mkdir, writeFile } from "node:fs/promises"
 import path from "node:path"
 import sharp from "sharp"
@@ -39,6 +49,18 @@ const SCENES = [
     { audience: 41, hands: 0.31 },
     { audience: 48, hands: 0.16 },
 ]
+
+/**
+ * The cases a model gets wrong, which the happy path never exercises. A corpus opens
+ * with one photo of each, so a mis-read has a name to hang on.
+ */
+const EDGE_CASES = ["empty-room", "occluded", "low-light", "no-gps", "no-datetime"]
+
+/** Generated corpora are large, so they land outside git. */
+const CORPUS_DIR = ".corpus"
+
+/** Photos per session in a corpus. Four fills the upload limit in one go. */
+const PHOTOS_PER_SESSION = 4
 
 // Appearance is drawn from wide pools that are dealt evenly, so every photo holds a
 // spread of skin tones, hair, head coverings, glasses and clothing instead of one
@@ -175,9 +197,12 @@ function figure({ x, y, scale, build, skin, hairColor, covering, hair, top, slee
 
 /**
  * Rows of people, shallow row first so nearer rows overlap the ones behind them.
- * Returns each row with its standing line, which the scene uses for depth haze.
+ * Returns each row with its standing line, which the scene uses for depth haze, and
+ * the number of arms actually raised: that count is the ground truth a manifest
+ * records, so it is counted as the figures are drawn rather than estimated.
  */
-function crowd({ audience, hands, random }) {
+function crowd({ audience, handShare, random }) {
+    if (audience <= 0) return { rows: [], raised: 0 }
     const skin = random.deck(SKIN_TONES)
     const hairColor = random.deck(HAIR_COLORS)
     const covering = random.deck(COVERING_COLORS)
@@ -186,6 +211,7 @@ function crowd({ audience, hands, random }) {
     const counts = rowCounts(audience, rows)
     const baseScale = audience <= 12 ? 3.6 : audience <= 24 ? 3.1 : 2.7
     const seated = []
+    let raised = 0
     counts.forEach((inRow, row) => {
         const depth = rows === 1 ? 1 : row / (rows - 1)
         const scale = baseScale * (0.42 + depth * 0.58)
@@ -195,6 +221,8 @@ function crowd({ audience, hands, random }) {
         const figures = []
         for (let index = 0; index < inRow; index += 1) {
             const top = hslToHex(random.between(0, 360), random.between(22, 62), random.between(24, 58))
+            const arms = random.chance(handShare) ? (random.chance(0.15) ? "both" : random.chance(0.5) ? "left" : "right") : "none"
+            if (arms !== "none") raised += 1
             figures.push(figure({
                 x: WIDTH / 2 - span / 2 + step * (index + 0.5) + random.between(-6, 6) * scale,
                 y: baseline + random.between(-5, 5) * scale,
@@ -206,13 +234,13 @@ function crowd({ audience, hands, random }) {
                 hair: hair(),
                 top,
                 sleeve: top,
-                raised: random.chance(hands) ? (random.chance(0.15) ? "both" : random.chance(0.5) ? "left" : "right") : "none",
+                raised: arms,
                 glasses: random.chance(0.16),
             }))
         }
         seated.push({ svg: figures.join(""), baseline })
     })
-    return seated
+    return { rows: seated, raised }
 }
 
 /** Faint dark band over everything above a row's feet, which gives the crowd depth. */
@@ -220,9 +248,16 @@ function haze(baseline) {
     return `<rect x="0" y="0" width="${WIDTH}" height="${Math.min(HEIGHT, baseline).toFixed(0)}" fill="#0b141b" opacity="0.13"/>`
 }
 
-function scene({ audience, hands, random }) {
-    const rows = crowd({ audience, hands, random })
-    return `<svg xmlns="http://www.w3.org/2000/svg" width="${WIDTH}" height="${HEIGHT}" viewBox="0 0 ${WIDTH} ${HEIGHT}">`
+function scene({ audience, handShare, random, occluded = false }) {
+    const { rows, raised } = crowd({ audience, handShare, random })
+    // A pillar and a foreground band hide more than half the frame, so the crowd is
+    // drawn and counted but only partly visible. The figures stay in the ground truth,
+    // which is the point: a model reading this frame will undercount.
+    const foreground = occluded
+        ? `<rect x="${WIDTH * 0.52}" y="0" width="${WIDTH * 0.48}" height="${HEIGHT}" fill="#0a1219" opacity="0.97"/>`
+            + `<rect x="0" y="${HEIGHT * 0.7}" width="${WIDTH}" height="${HEIGHT * 0.3}" fill="#0b141b" opacity="0.97"/>`
+        : ""
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${WIDTH}" height="${HEIGHT}" viewBox="0 0 ${WIDTH} ${HEIGHT}">`
         + "<defs>"
         + `<linearGradient id="wall" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0d1620"/><stop offset="1" stop-color="#223744"/></linearGradient>`
         + `<linearGradient id="floor" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1c2b37"/><stop offset="1" stop-color="#090f15"/></linearGradient>`
@@ -234,8 +269,10 @@ function scene({ audience, hands, random }) {
         + `<rect x="${WIDTH * 0.2}" y="${HEIGHT * 0.07}" width="${WIDTH * 0.6}" height="${HEIGHT * 0.26}" rx="10" fill="#cfe0ec" opacity="0.12"/>`
         + `<rect width="${WIDTH}" height="${HEIGHT * 0.66}" fill="url(#glow)"/>`
         + rows.map(row => row.svg + haze(row.baseline)).join("")
+        + foreground
         + `<rect width="${WIDTH}" height="${HEIGHT}" fill="url(#vignette)"/>`
         + "</svg>"
+    return { svg, figures: audience, hands: raised }
 }
 
 // --- EXIF: a hand-built APP1 segment, because sharp's withExif only writes string tags
@@ -268,39 +305,48 @@ function ifdSize(entries) {
     return 2 + entries.length * 12 + 4
 }
 
-/** Assembles a big-endian TIFF/Exif block: IFD0, then the Exif IFD, then the GPS IFD. */
+/**
+ * Assembles a big-endian TIFF/Exif block: IFD0, then the Exif IFD, then the GPS IFD.
+ * Passing no latitude or longitude drops the GPS IFD, and passing no `takenAt` drops
+ * the date tags: both are edge cases a real library produces and the app must survive.
+ */
 function buildExif({ latitude, longitude, takenAt, software, copyright }) {
+    const hasGps = typeof latitude === "number" && typeof longitude === "number"
+    const hasTime = typeof takenAt === "string" && takenAt.length > 0
+
+    const exifPointer = { tag: 0x8769, type: TYPE.LONG, count: 1, payload: Buffer.alloc(4) }
+    const gpsPointer = { tag: 0x8825, type: TYPE.LONG, count: 1, payload: Buffer.alloc(4) }
+
     const ifd0 = [
         { tag: 0x010f, ...ascii("Smart Crowd Counter sample generator") },
         { tag: 0x0110, ...ascii("synthetic-bench") },
         { tag: 0x0131, ...ascii(software) },
-        { tag: 0x0132, ...ascii(takenAt) },
+        ...(hasTime ? [{ tag: 0x0132, ...ascii(takenAt) }] : []),
         { tag: 0x013b, ...ascii("Smart Crowd Counter") },
         { tag: 0x8298, ...ascii(copyright) },
-        { tag: 0x8769, type: TYPE.LONG, count: 1, payload: Buffer.alloc(4) },
-        { tag: 0x8825, type: TYPE.LONG, count: 1, payload: Buffer.alloc(4) },
+        exifPointer,
+        ...(hasGps ? [gpsPointer] : []),
     ]
     const exif = [
         { tag: 0x9000, type: TYPE.UNDEFINED, count: 4, payload: Buffer.from("0232", "latin1") },
-        { tag: 0x9003, ...ascii(takenAt) },
-        { tag: 0x9004, ...ascii(takenAt) },
+        ...(hasTime ? [{ tag: 0x9003, ...ascii(takenAt) }, { tag: 0x9004, ...ascii(takenAt) }] : []),
     ]
-    const gps = [
+    const gps = hasGps ? [
         { tag: 0x0000, type: TYPE.BYTE, count: 4, payload: Buffer.from([2, 3, 0, 0]) },
         { tag: 0x0001, ...ascii(latitude >= 0 ? "N" : "S") },
         { tag: 0x0002, type: TYPE.RATIONAL, count: 3, payload: degreesToRationals(latitude) },
         { tag: 0x0003, ...ascii(longitude >= 0 ? "E" : "W") },
         { tag: 0x0004, type: TYPE.RATIONAL, count: 3, payload: degreesToRationals(longitude) },
         { tag: 0x0012, ...ascii("WGS-84") },
-        { tag: 0x001d, ...ascii(takenAt.slice(0, 10).replaceAll("-", ":")) },
-    ]
+        ...(hasTime ? [{ tag: 0x001d, ...ascii(takenAt.slice(0, 10)) }] : []),
+    ] : []
 
     const exifStart = 8 + ifdSize(ifd0)
     const gpsStart = exifStart + ifdSize(exif)
-    ifd0[6].payload.writeUInt32BE(exifStart, 0)
-    ifd0[7].payload.writeUInt32BE(gpsStart, 0)
+    exifPointer.payload.writeUInt32BE(exifStart, 0)
+    if (hasGps) gpsPointer.payload.writeUInt32BE(gpsStart, 0)
 
-    let cursor = gpsStart + ifdSize(gps)
+    let cursor = gpsStart + (hasGps ? ifdSize(gps) : 0)
     const overflow = []
     const writeIfd = entries => {
         const ordered = [...entries].sort((left, right) => left.tag - right.tag)
@@ -328,7 +374,7 @@ function buildExif({ latitude, longitude, takenAt, software, copyright }) {
 
     const tiff = Buffer.concat([
         Buffer.from([0x4d, 0x4d, 0x00, 0x2a, 0x00, 0x00, 0x00, 0x08]),
-        writeIfd(ifd0), writeIfd(exif), writeIfd(gps), ...overflow,
+        writeIfd(ifd0), writeIfd(exif), ...(hasGps ? [writeIfd(gps)] : []), ...overflow,
     ])
     const body = Buffer.concat([Buffer.from("Exif\0\0", "latin1"), tiff])
     const segment = Buffer.alloc(4)
@@ -348,40 +394,155 @@ function withExifSegment(jpeg, segment) {
 }
 
 function parseArgs(argv) {
-    const options = { seed: undefined, out: "data" }
+    const options = { seed: undefined, out: undefined, count: undefined }
     for (let index = 2; index < argv.length; index += 1) {
         if (argv[index] === "--seed") options.seed = Number(argv[index + 1])
         if (argv[index] === "--out") options.out = argv[index + 1]
+        if (argv[index] === "--count") options.count = Number(argv[index + 1])
     }
     return options
+}
+
+/** EXIF writes a local wall clock with no zone; the manifest reads it back as UTC. */
+function exifTimestamp(date) {
+    const pad = value => String(value).padStart(2, "0")
+    return `${date.getUTCFullYear()}:${pad(date.getUTCMonth() + 1)}:${pad(date.getUTCDate())} `
+        + `${pad(date.getUTCHours())}:${pad(date.getUTCMinutes())}:${pad(date.getUTCSeconds())}`
+}
+
+/**
+ * The eight demo photos: one scene each from the table above, one city each, so the
+ * session map shows a spread of pins. Each file is its own session.
+ */
+function demoPlan(seed) {
+    const venues = makeRandom(seed).shuffle(VENUES)
+    return SCENES.map((source, index) => {
+        const random = makeRandom(seed + index * 7919)
+        const venue = venues[index % venues.length]
+        const name = `session-${String(index + 1).padStart(2, "0")}`
+        return {
+            file: `${name}.jpg`,
+            session: name,
+            audience: source.audience,
+            handShare: source.hands,
+            city: venue.city,
+            latitude: Number((venue.latitude + random.between(-0.012, 0.012)).toFixed(6)),
+            longitude: Number((venue.longitude + random.between(-0.012, 0.012)).toFixed(6)),
+            capturedAt: new Date(Date.UTC(2026, 0, 9 + index, 10, index * 6)),
+            edgeCase: null,
+            random,
+        }
+    })
+}
+
+/**
+ * A corpus: the edge cases first, then ordinary crowds. Photos are grouped into
+ * sessions of four, and a session keeps one city, one day and two-hourly slots, so
+ * the rows have something to group by. The date spans four days because the day of
+ * capture is the partition this app will use.
+ */
+function corpusPlan(seed, count) {
+    const venues = makeRandom(seed).shuffle(VENUES)
+    const width = String(count).length
+    return Array.from({ length: count }, (_, index) => {
+        const random = makeRandom(seed + index * 7919)
+        const sessionIndex = Math.floor(index / PHOTOS_PER_SESSION)
+        const venue = venues[sessionIndex % venues.length]
+        const edgeCase = index < EDGE_CASES.length ? EDGE_CASES[index] : null
+        return {
+            file: `photo-${String(index + 1).padStart(width, "0")}.jpg`,
+            session: `sess-${String(sessionIndex + 1).padStart(2, "0")}`,
+            audience: edgeCase === "empty-room" ? 0 : 4 + Math.floor(random.random() * 56),
+            handShare: edgeCase === "empty-room" ? 0 : 0.08 + random.random() * 0.3,
+            city: venue.city,
+            latitude: Number((venue.latitude + random.between(-0.012, 0.012)).toFixed(6)),
+            longitude: Number((venue.longitude + random.between(-0.012, 0.012)).toFixed(6)),
+            capturedAt: new Date(Date.UTC(2026, 0, 9 + (sessionIndex % 4), 9 + (sessionIndex % 3), (index % PHOTOS_PER_SESSION) * 11)),
+            edgeCase,
+            random,
+        }
+    })
+}
+
+/** Draws one photo and returns its bytes and the ground truth it carries. */
+async function render(spec) {
+    const drawn = scene({
+        audience: spec.audience,
+        handShare: spec.handShare,
+        random: spec.random,
+        occluded: spec.edgeCase === "occluded",
+    })
+    let pipeline = sharp(Buffer.from(drawn.svg))
+    if (spec.edgeCase === "low-light") pipeline = pipeline.blur(2.5).modulate({ brightness: 0.3 })
+    const jpeg = await pipeline.jpeg({ quality: 82, mozjpeg: true }).toBuffer()
+    const hasGps = spec.edgeCase !== "no-gps"
+    const hasDatetime = spec.edgeCase !== "no-datetime"
+    const segment = buildExif({
+        latitude: hasGps ? spec.latitude : null,
+        longitude: hasGps ? spec.longitude : null,
+        takenAt: hasDatetime ? exifTimestamp(spec.capturedAt) : null,
+        software: "smart-crowd-counter sample generator",
+        copyright: "CC0-1.0 synthetic sample",
+    })
+    return {
+        bytes: withExifSegment(jpeg, segment),
+        entry: {
+            file: spec.file,
+            session: spec.session,
+            edge_case: spec.edgeCase,
+            figures: drawn.figures,
+            hands: drawn.hands,
+            city: spec.city,
+            latitude: spec.latitude,
+            longitude: spec.longitude,
+            captured_at: spec.capturedAt.toISOString(),
+            has_gps: hasGps,
+            has_exif_datetime: hasDatetime,
+        },
+    }
 }
 
 async function main() {
     const options = parseArgs(process.argv)
     const seed = Number.isFinite(options.seed) ? options.seed : Math.floor(Math.random() * 2 ** 31)
-    await mkdir(options.out, { recursive: true })
-    const written = []
-    // Each photo gets its own city, so the session map shows a spread of pins.
-    const venues = makeRandom(seed).shuffle(VENUES)
-    for (const [index, source] of SCENES.entries()) {
-        const random = makeRandom(seed + index * 7919)
-        const venue = venues[index % venues.length]
-        const latitude = Number((venue.latitude + random.between(-0.012, 0.012)).toFixed(6))
-        const longitude = Number((venue.longitude + random.between(-0.012, 0.012)).toFixed(6))
-        const jpeg = await sharp(Buffer.from(scene({ ...source, random }))).jpeg({ quality: 82, mozjpeg: true }).toBuffer()
-        const file = path.join(options.out, `session-${String(index + 1).padStart(2, "0")}.jpg`)
-        const segment = buildExif({
-            latitude,
-            longitude,
-            takenAt: `2026:01:${String(9 + index).padStart(2, "0")} 10:${String(index * 6).padStart(2, "0")}:00`,
-            software: "smart-crowd-counter sample generator",
-            copyright: "CC0-1.0 synthetic sample",
-        })
-        const bytes = withExifSegment(jpeg, segment)
-        await writeFile(file, bytes)
-        written.push({ file, kilobytes: Math.round(bytes.length / 1024), city: venue.city, latitude, longitude })
+    const mode = options.count === undefined ? "demo" : "corpus"
+    if (mode === "corpus" && (!Number.isInteger(options.count) || options.count < 1)) {
+        console.error("--count takes a whole number of photos, 1 or more.")
+        process.exit(1)
     }
-    console.log(JSON.stringify({ seed, photos: written }, null, 2))
+    const out = options.out ?? (mode === "corpus" ? CORPUS_DIR : "data")
+    const specs = mode === "corpus" ? corpusPlan(seed, options.count) : demoPlan(seed)
+    await mkdir(out, { recursive: true })
+
+    const photos = []
+    for (const spec of specs) {
+        const { bytes, entry } = await render(spec)
+        await writeFile(path.join(out, spec.file), bytes)
+        photos.push({ ...entry, bytes: bytes.length, sha256: createHash("sha256").update(bytes).digest("hex") })
+    }
+
+    // No timestamp: the manifest is a function of the seed, so two runs can be diffed.
+    const manifest = {
+        generator: "scripts/generate-sample-photos.mjs",
+        mode,
+        seed,
+        count: photos.length,
+        edge_cases: [...new Set(photos.map(photo => photo.edge_case).filter(Boolean))],
+        photos,
+    }
+    const manifestFile = path.join(out, "manifest.json")
+    await writeFile(manifestFile, `${JSON.stringify(manifest, null, 2)}\n`)
+
+    console.log(JSON.stringify({
+        mode,
+        seed,
+        out,
+        manifest: manifestFile,
+        photos: photos.length,
+        figures: photos.reduce((total, photo) => total + photo.figures, 0),
+        hands: photos.reduce((total, photo) => total + photo.hands, 0),
+        edge_cases: manifest.edge_cases,
+    }, null, 2))
 }
 
 await main()
