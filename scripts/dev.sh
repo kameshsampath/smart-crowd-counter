@@ -63,7 +63,9 @@ if [[ -z "${AGENT_MODEL:-}" ]]; then
 fi
 
 LLM_BODY="$(curl -fsS --max-time 3 "$LLM_LIST" 2>/dev/null || true)"
-if printf '%s' "$LLM_BODY" | grep -qF "$AGENT_MODEL"; then
+# A herestring, not a pipe: under `set -o pipefail` the exit status of `grep -q` in a
+# pipeline races with the writer and can report a false miss.
+if grep -qF "$AGENT_MODEL" <<<"$LLM_BODY"; then
   echo "[dev] $LLM_PROVIDER at $LLM_URL has $AGENT_MODEL"
 else
   echo "[dev] $LLM_PROVIDER is not reachable at $LLM_URL, or it has no model '$AGENT_MODEL'." >&2
