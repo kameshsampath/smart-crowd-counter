@@ -29,9 +29,23 @@
     font-weight: bold;
 }
 
-.session-pin.active {
-    background: #9a431d;
-    outline: 3px solid #9a431d;
+/* The selected place gets a pointer beneath it, like a map callout, and keeps its colour
+   and count: a colour change read as an alarm, and an outline moved the marker's edge so
+   the pin looked like a different object rather than the same one highlighted.
+
+   The triangle is drawn inside the icon's own 28px box, absolutely positioned against
+   the marker wrapper, so no pin changes size when it becomes active. */
+.session-pin.active::after {
+    content: "";
+    position: absolute;
+    left: 50%;
+    top: 100%;
+    width: 0;
+    height: 0;
+    margin-left: -7px;
+    border-left: 7px solid transparent;
+    border-right: 7px solid transparent;
+    border-top: 9px solid #086f64;
 }
 
 .location-option {
