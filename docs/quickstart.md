@@ -176,7 +176,7 @@ These all work against the current semantic model:
 - Total attendees by city
 - Average attendees by prompt version
 
-The questions are not free-form: the model picks a metric and a dimension from a fixed list in [`semantic/crowd.yaml`](../semantic/crowd.yaml). If you ask something outside that list, it tells you what is missing rather than guessing.
+The questions are not free-form: the model picks a metric and a dimension from a fixed list in [`semantic/crowd.yaml`](../semantic/crowd.yaml). If you ask something outside that list, it tells you what is missing rather than guessing. [The semantic model](semantic-model.md) explains why it works that way and how to add your own.
 
 **You should now see** a table of results with the SQL that produced it underneath, ending in `LIMIT`. If you get a refusal, try one of the questions above to confirm the model is reachable.
 

@@ -7,7 +7,7 @@ export ICEBERG_ENABLED=true     # the chat reads the Iceberg table, not the cach
 mise run web-dev                # plus the agent: mise run agent-dev
 ```
 
-Ask it things like "how many photos per city", "average attendees per day of capture" or "which prompt version has the worst hands-up rate". The answers come from [`semantic/crowd.yaml`](../semantic/crowd.yaml): six metrics and eight dimensions, each a name the query layer knows how to compile.
+Ask it things like "how many photos per city", "average attendees per day of capture" or "which prompt version has the worst hands-up rate". The answers come from [`semantic/crowd.yaml`](../semantic/crowd.yaml): six metrics and eight dimensions, each a name the query layer knows how to compile. [The semantic model](semantic-model.md) explains that file, the limits on a question, and how to teach the chat a new one.
 
 ## How it works, and what it is not
 

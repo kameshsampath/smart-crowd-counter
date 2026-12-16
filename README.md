@@ -213,6 +213,7 @@ Corpora are how you give tier 2 enough to say anything: `mise run corpus` writes
 
 [**Analysis history**](docs/analysis-history.md) — the three setup calls, what each row carries, why writes are batched and best-effort, and the two lists the report prints.
 [**Ask the history**](docs/ask-the-history.md) — how a question becomes one reviewed `SELECT`, and why the model never writes SQL.
+[**The semantic model**](docs/semantic-model.md) — the closed list of names a question resolves to, its limits, and how to add a metric.
 [**Why Apache Iceberg**](docs/why-apache-iceberg.md) — what a table format adds to an inference pipeline, what it costs, and when one JSON file per photo is the right answer.
 
 ## GPS and the session map
@@ -277,6 +278,7 @@ The web app talks to storage through `@aws-sdk/client-s3` and the agent through 
 - [Why Apache Iceberg](docs/why-apache-iceberg.md) - what a table format adds to an inference pipeline, and when one JSON file per photo is the right answer
 - [Analysis history](docs/analysis-history.md) - turning the second tier on, generating a corpus to feed it, and what each row carries
 - [Ask the history](docs/ask-the-history.md) - a question, one reviewed `SELECT`, and no model-written SQL
+- [The semantic model](docs/semantic-model.md) - the closed set of metric and dimension names, the limits on a question, and extending it
 - [Costs and limits](docs/costs-and-limits.md) - what the estimates are not, and what a shared demo means for your data
 
 ## References

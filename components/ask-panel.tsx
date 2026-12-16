@@ -199,7 +199,9 @@ export function AskPanel() {
                         <p className="ask-note">Pick one of the questions above, or type your own. Suggestions come from the semantic model, so they are the questions this data can answer.</p>
                     )}
                 </div>
-                <p className="ask-note ask-drawer-foot">Estimates, not attendance records. The model picks metric and dimension names from a fixed list; it never writes SQL.</p>
+                {/* Just the caveat: how the answer was built is the docs' job, and a claim
+                    about SQL sitting under visible SQL invites a reader to doubt both. */}
+                <p className="ask-note ask-drawer-foot">Estimates, not attendance records.</p>
             </dialog>
     )
 }
