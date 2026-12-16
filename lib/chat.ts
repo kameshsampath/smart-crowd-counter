@@ -26,11 +26,18 @@ Return ONE JSON object, nothing else:
 
 Rules:
 - Use only the names listed under METRICS and DIMENSIONS. Invent nothing.
-- At least one metric. At most two dimensions, four metrics, four filters.
-- "bucket" applies only to a time dimension, and only when the question asks for a day, week or month grouping.
+- At least one metric, at most four. At most two dimensions, at most four filters.
+- Add a dimension ONLY when the question names a way to group or split the answer. Never add one the question did not ask for, and never add a dimension to make a query look richer.
+- A day, week or month grouping is "bucket" plus that time dimension in "bucketOn", and that time dimension MUST also appear in "dimensions". Do not put a time dimension in "dimensions" unless it is the bucketed one.
 - Any date window goes in "since" and "until", not in "filters".
 - If the question cannot be answered with the names listed, return {"refuse": "<one sentence saying what is missing>"}.
-- Dates are the camera's own clock, with no time zone.`
+- Dates are the camera's own clock, with no time zone.
+
+Examples:
+- "Average attendees per day of capture" -> {"metrics": ["average_attendees"], "dimensions": ["captured_at"], "bucket": "day", "bucketOn": "captured_at"}
+- "How many photos per city" -> {"metrics": ["photos"], "dimensions": ["city"]}
+- "Which city had the busiest single photo" -> {"metrics": ["max_attendees"], "dimensions": ["city"], "orderBy": {"metric": "max_attendees", "direction": "desc"}}
+- "How many photos in total" -> {"metrics": ["photos"], "dimensions": []}`
 
 export function resolvePrompt(metrics: { name: string; description: string }[], dimensions: { name: string; description: string; time: boolean }[]): string {
     const metricLines = metrics.map(metric => `- ${metric.name}: ${metric.description}`).join("\n")

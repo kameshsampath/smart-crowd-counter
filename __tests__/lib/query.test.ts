@@ -197,6 +197,22 @@ describe("The prompt the model receives", () => {
         expect(prompt).toContain("You do not write SQL")
         expect(prompt).not.toContain("crowd.analyses")
     })
+
+    it("says a bucketed time dimension also belongs in the dimension list", () => {
+        // A local 7B model answered "average attendees per day of capture" with
+        // dimensions [city, captured_at] and hit the two-dimension limit, so the rule has
+        // to be stated rather than implied.
+        const prompt = resolvePrompt(model.dataset.metrics, model.dataset.dimensions)
+        expect(prompt).toContain("MUST also appear in \"dimensions\"")
+        expect(prompt).toContain("Add a dimension ONLY when the question names a way to group")
+    })
+
+    it("carries a worked example that resolves the day-of-capture question", () => {
+        const prompt = resolvePrompt(model.dataset.metrics, model.dataset.dimensions)
+        expect(prompt).toContain('"bucketOn": "captured_at"')
+        const example = prompt.slice(prompt.indexOf("Examples:"))
+        expect(example).toContain("Average attendees per day of capture")
+    })
 })
 
 beforeEach(() => {
