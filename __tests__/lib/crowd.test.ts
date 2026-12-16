@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import sharp from "sharp"
-import { exceedsMaxDimension, imageExtension, normalizeAnalysis, pageWindow, percentageOf, PAGE_SIZE, safeImagePath, sumKnown, MAX_DIMENSION, MAX_IMAGE_BYTES } from "@/lib/crowd"
+import { exceedsMaxDimension, imageExtension, normalizeAnalysis, pageWindow, percentageOf, PAGE_SIZE, pinNumbers, pinnedPhotos, safeImagePath, sumKnown, MAX_DIMENSION, MAX_IMAGE_BYTES, type Photo } from "@/lib/crowd"
 import { validateImage } from "@/lib/validate-image"
 
 describe("photo estimates", () => {
@@ -62,5 +62,26 @@ describe("image validation", () => {
         await expect(validateImage("photo.jpg", Buffer.alloc(MAX_IMAGE_BYTES + 1))).rejects.toThrow("3.75 MB")
         const wide = await sharp({ create: { width: 8001, height: 1, channels: 3, background: "white" } }).png().toBuffer()
         await expect(validateImage("photo.png", wide)).rejects.toThrow("8000")
+    })
+})
+
+describe("map pin numbering", () => {
+    const photo = (path: string, latitude: number | null, longitude: number | null): Photo => ({
+        path, latitude, longitude, size: 1, modified: null,
+        attendees: null, hands: null, percentage: null, caption: null,
+    })
+
+    it("numbers only the photos that have a location, from one", () => {
+        // A photo with no GPS has no pin, so it must not consume a number: otherwise the
+        // table badge points at the wrong pin the moment one unlocated photo is uploaded.
+        const photos = [photo("a.jpg", 1, 2), photo("no-gps.jpg", null, null), photo("b.jpg", 3, 4)]
+        expect(pinnedPhotos(photos).map(entry => entry.path)).toEqual(["a.jpg", "b.jpg"])
+        expect([...pinNumbers(photos)]).toEqual([["a.jpg", 1], ["b.jpg", 2]])
+    })
+
+    it("gives no number to a photo missing either coordinate", () => {
+        const photos = [photo("half.jpg", 1, null), photo("ok.jpg", 3, 4)]
+        expect(pinNumbers(photos).has("half.jpg")).toBe(false)
+        expect(pinNumbers(photos).get("ok.jpg")).toBe(1)
     })
 })

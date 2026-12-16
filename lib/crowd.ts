@@ -81,6 +81,20 @@ export type Photo = {
     caption: string | null
 }
 
+/**
+ * The photos the map can pin. Written once because the map numbers its pins from it and
+ * the photo table shows those numbers: two copies of the predicate is how a row ends up
+ * pointing at the wrong pin.
+ */
+export function pinnedPhotos(photos: Photo[]): Photo[] {
+    return photos.filter(photo => typeof photo.latitude === "number" && typeof photo.longitude === "number")
+}
+
+/** The pin number for each photo that has one, keyed by path, numbered from 1. */
+export function pinNumbers(photos: Photo[]): Map<string, number> {
+    return new Map(pinnedPhotos(photos).map((photo, index) => [photo.path, index + 1]))
+}
+
 export function exceedsMaxDimension(width: number, height: number): boolean {
     return width > MAX_DIMENSION || height > MAX_DIMENSION
 }

@@ -45,27 +45,51 @@
     overflow-wrap: anywhere;
 }
 
+/* The numbered strip under the map: a keyboard route to a pin, so it stays compact
+   rather than repeating every filename the table already shows. */
 .location-options {
     display: flex;
-    gap: 8px;
+    gap: 6px;
     flex-wrap: wrap;
-    padding: 12px 0;
+    padding: 10px 0 0;
 }
 
 .location-options button {
-    max-width: 220px;
-    white-space: nowrap;
-    text-overflow: ellipsis;
-    overflow: hidden;
-    padding: 8px;
+    width: 26px;
+    height: 26px;
+    display: grid;
+    place-items: center;
+    padding: 0;
     background: var(--tint);
     color: var(--ink);
     border: 1px solid var(--line);
+    border-radius: 50%;
     font-size: 11px;
+    font-variant-numeric: tabular-nums;
+    cursor: pointer;
 }
+
+.location-options button:hover { border-color: var(--teal); }
 
 .location-options button[aria-pressed="true"] {
     border-color: var(--teal);
+    background: var(--teal);
+    color: #fff;
+}
+
+/* The pin number on a table row, matching the badge on the map. */
+.pin-number {
+    display: inline-grid;
+    place-items: center;
+    width: 18px;
+    height: 18px;
+    margin-right: 6px;
+    border-radius: 50%;
+    background: var(--teal);
+    color: #fff;
+    font-size: 10px;
+    font-variant-numeric: tabular-nums;
+    vertical-align: middle;
 }
 
 :root {
