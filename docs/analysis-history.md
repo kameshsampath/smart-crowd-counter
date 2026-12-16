@@ -29,18 +29,20 @@ mise run web-dev
 Eight demo photos are one page, and a page in one city on one day gives the table nothing to prune on. Generate more and push them through the app:
 
 ```sh
-mise run corpus                      # 24 synthetic photos into .corpus/, with manifest.json
-mise run corpus-upload               # upload 20 of them through the app's own upload route
-mise run corpus-upload COUNT=60      # more rows, across more days and cities
+COUNT=100 mise run corpus            # synthetic photos into .corpus/, with manifest.json
+mise run corpus-upload               # upload 100 of them through the app's own upload route
+mise run corpus-upload COUNT=24      # a quicker run, same shape
 mise run corpus-upload EDGE=1        # include the five hard cases, for comparing models
 ```
+
+The corpus spans four days and eight cities at a hundred photos, which is what gives the day partition something to separate. `corpus-upload` warns rather than quietly sending fewer if the corpus is smaller than `COUNT`.
 
 Uploading through the app is the point, not a shortcut. `captured_at` and `city` are derived from EXIF and the reverse geocoder *at upload*, so a file copied straight into the `snaps` bucket leaves both null; every row then lands in the null partition and the report looks broken rather than empty. `corpus-upload` posts four at a time with the same header the browser sends, so the resulting objects are indistinguishable from a user's.
 
 The script prints the spread it achieved, because that spread decides whether the table is worth reading yet:
 
 ```text
-{ "uploaded": 19, "distinct_days": 4, "distinct_cities": 5,
+{ "uploaded": 95, "distinct_days": 4, "distinct_cities": 8,
   "hint": "analyse a page in the dashboard, then `mise run iceberg-report`" }
 ```
 
