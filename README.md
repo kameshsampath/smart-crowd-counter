@@ -5,7 +5,7 @@
 ![Python](https://img.shields.io/badge/python-%3E%3D3.12-3776AB?logo=python)
 ![Next.js](https://img.shields.io/badge/Next.js-16-00000?logo=next.js)
 ![React](https://img.shields.io/badge/React-19-61DAFB?logo=react)
-![Apache Iceberg](https://img.shields.io/badge/Apache%20Iceberg-1.0.7-3F8AA0?logo=apache)
+![Apache Iceberg](https://img.shields.io/badge/Iceberg%20table-format%20v2-3F8AA0?logo=apache)
 [![Docker](https://img.shields.io/badge/docker-compose-2496ED?logo=docker)](docker-compose.yml)
 
 Upload conference session photos and get estimates of attendee count, raised hands, and a caption for each photo. Everything runs on your own machine: a Google ADK agent calls a local vision model through LM Studio (the default) or Ollama, and photos are stored in RustFS. A map shows where each photo was taken, from EXIF GPS.
@@ -281,7 +281,7 @@ The web app talks to storage through `@aws-sdk/client-s3` and the agent through 
 - [LM Studio](https://lmstudio.ai/) - local model server and GUI; the default runtime, with the `lms` CLI for `lms get` and `lms server start`
 - [Ollama](https://ollama.com/) - alternative local model runtime
 - [tensor-tamer](https://github.com/kameshsampath/tensor-tamer) - ranks GGUF and MLX models that fit your memory budget, with the sizing math and the `lms` command to serve the pick, when you want to swap in a different vision model
-- [RustFS](https://rustfs.com/) - Apache-2.0, S3-compatible object storage
+- [RustFS](https://rustfs.com/) - Apache-2.0, S3-compatible object storage; image pinned to `1.0.7`, which is the server release, not the table format
 - [Apache Iceberg](https://iceberg.apache.org/) - open table format behind the optional analysis history
 - [LiteLLM](https://docs.litellm.ai/) - model client in the agent; its `lm_studio/` and `ollama_chat/` prefixes route to each runtime
 - [AWS CLI](https://aws.amazon.com/cli/) - bucket and object operations against RustFS
