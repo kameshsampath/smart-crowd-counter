@@ -71,10 +71,6 @@ export async function agentInfo(): Promise<AgentInfo> {
     return value
 }
 
-export async function currentPromptVersion(): Promise<string | null> {
-    return (await agentInfo()).promptVersion
-}
-
 export async function analyzePhoto(path: string, bytes?: Buffer): Promise<RawAnalysis> {
     const payload: { path: string; image_base64?: string } = { path }
     if (bytes) payload.image_base64 = bytes.toString("base64")
