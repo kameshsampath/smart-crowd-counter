@@ -3,6 +3,7 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react"
 import { ClipboardCopy, LoaderCircle, MessageSquare, Sparkles, X } from "lucide-react"
 import { SUGGESTIONS } from "@/lib/suggestions"
+import { showCell } from "@/lib/cell-format"
 
 /**
  * Ask a question about the analysis history.
@@ -25,8 +26,6 @@ type Answer = {
     rows?: unknown[][]
     truncated?: boolean
 }
-
-const show = (value: unknown) => value === null || value === undefined ? "—" : String(value)
 
 type AskContext = { open: () => void; close: () => void; isOpen: boolean }
 
@@ -173,7 +172,7 @@ export function AskPanel() {
                                         </thead>
                                         <tbody>
                                             {(answer.rows ?? []).map((row, index) => (
-                                                <tr key={index}>{row.map((cell, position) => <td key={position}>{show(cell)}</td>)}</tr>
+                                                <tr key={index}>{row.map((cell, position) => <td key={position}>{showCell(cell, answer.columns?.[position] ?? "")}</td>)}</tr>
                                             ))}
                                         </tbody>
                                     </table>
