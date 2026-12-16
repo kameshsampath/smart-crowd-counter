@@ -932,11 +932,12 @@ footer {
     }
 }
 /* Ask the history: a question, the rows, and the SQL they came from. */
+/* Sits in the header beside the theme toggle, so it matches that row's rhythm. */
 .ask-open {
-    display: inline-flex; align-items: center; gap: 0.45rem;
-    padding: 0.55rem 0.9rem; border: 1px solid var(--line); border-radius: 999px;
-    background: var(--surface); color: var(--fg); font: inherit; font-size: 0.88rem;
-    cursor: pointer; justify-self: start;
+    display: inline-flex; align-items: center; gap: 0.4rem;
+    padding: 0.42rem 0.8rem; border: 1px solid var(--line); border-radius: 999px;
+    background: transparent; color: var(--muted); font: inherit; font-size: 0.82rem;
+    cursor: pointer; white-space: nowrap;
 }
 .ask-open:hover { border-color: var(--teal); color: var(--teal); }
 

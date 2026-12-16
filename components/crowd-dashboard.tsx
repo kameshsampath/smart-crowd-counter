@@ -217,7 +217,7 @@ export function CrowdDashboard() {
     }
 
     return <div className="app-shell">
-        <header className="topbar"><a className="brand" href="/"><img src="/icon.svg" alt="" width="36" height="36" /><span>Smart Crowd Counter<small>CONFERENCE PHOTO LAB</small></span></a><div className="header-actions"><span className="powered">Powered by Google ADK + local vision</span><button className="icon-button" aria-label={resolvedTheme === "dark" ? "Use light theme" : "Use dark theme"} onClick={() => setTheme(resolvedTheme === "dark" ? "light" : "dark")}>{resolvedTheme === "dark" ? <Sun size={20} /> : <Moon size={20} />}</button></div></header>
+        <header className="topbar"><a className="brand" href="/"><img src="/icon.svg" alt="" width="36" height="36" /><span>Smart Crowd Counter<small>CONFERENCE PHOTO LAB</small></span></a><div className="header-actions"><span className="powered">Powered by Google ADK + local vision</span><AskPanel /><button className="icon-button" aria-label={resolvedTheme === "dark" ? "Use light theme" : "Use dark theme"} onClick={() => setTheme(resolvedTheme === "dark" ? "light" : "dark")}>{resolvedTheme === "dark" ? <Sun size={20} /> : <Moon size={20} />}</button></div></header>
         <main>
             <section className="intro"><div><p className="eyebrow">A ROOM FULL OF INSIGHT</p><h1>Every photo tells<br />a crowd story.</h1><p className="intro-copy">Attendees, raised hands, and the moments in between.</p></div><div className="intro-mark" aria-hidden="true"><Users size={72} strokeWidth={1} /><ArrowUpRight size={28} /></div></section>
             <input ref={fileInput} className="sr-only" type="file" multiple accept=".jpg,.jpeg,.png,.JPG,.JPEG,.PNG" aria-label="Select conference photos" onChange={event => { if (event.target.files) void upload(event.target.files) }} />
@@ -250,7 +250,6 @@ export function CrowdDashboard() {
                 {(locationWarning || images.data?.analysisWarning) && <p className="error-banner" role="alert">{locationWarning || images.data?.analysisWarning}</p>}
                 {locationsLoading || analyzing ? <p role="status">Loading locations...</p> : <SessionMap photos={photos} selectedPath={selected?.path} onSelect={setSelectedPath} />}
             </section>
-            <AskPanel />
             <details className="under-hood"><summary><span>Under the hood</span><ChevronDown size={18} /></summary><div className="code-columns"><section><div className="code-heading"><h3>Agent analysis pattern <code className="prompt-version">{images.data?.promptVersion ? `prompt v${images.data.promptVersion}` : "prompt version unavailable"}</code></h3><CopyButton text={images.data?.prompt || PROMPT_PATTERN} /></div><pre>{images.data?.prompt || PROMPT_PATTERN}</pre></section><section><div className="code-heading"><h3>Selected result</h3>{selected && <CopyButton text={JSON.stringify(selected, null, 2)} />}</div><pre>{selected ? JSON.stringify(selected, null, 2) : "No photo selected."}</pre></section></div></details>
             <footer><span>SMART CROWD COUNTER</span><span>Google ADK / Local Vision</span><span>© 2026 Kamesh Sampath · Apache-2.0</span></footer>
         </main>
