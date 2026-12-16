@@ -52,14 +52,17 @@ services:
       AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
       PHOTOS_BUCKET: ${S3_PHOTOS_BUCKET:-snaps}
       RESULTS_BUCKET: ${S3_RESULTS_BUCKET:-analysis}
+      ICEBERG_BUCKET: ${S3_ICEBERG_BUCKET:-warehouse}
     entrypoint: ["/bin/sh", "-c"]
     command:
       - |
         set -e
-        for b in "$$PHOTOS_BUCKET" "$$RESULTS_BUCKET"; do
+        for b in "$$PHOTOS_BUCKET" "$$RESULTS_BUCKET" "$$ICEBERG_BUCKET"; do
           aws s3api head-bucket --bucket "$$b" 2>/dev/null || aws s3api create-bucket --bucket "$$b"
         done
-        echo "storage-init: buckets $$PHOTOS_BUCKET and $$RESULTS_BUCKET ready"
+        # The Iceberg bucket is only created here: enabling it for the catalog is a
+        # signed admin call, so run `mise run iceberg-enable` against a live server.
+        echo "storage-init: buckets $$PHOTOS_BUCKET, $$RESULTS_BUCKET and $$ICEBERG_BUCKET ready"
 
   agent:
     build: ./agent

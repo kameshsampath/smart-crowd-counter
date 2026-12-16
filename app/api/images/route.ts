@@ -1,6 +1,9 @@
+import { randomUUID } from "node:crypto"
+import { after } from "next/server"
 import { listPhotos, photoMeta, getCachedResult, putCachedResult } from "@/lib/storage"
-import { normalizeAnalysis, pageWindow, percentageOf, PROMPT_PATTERN, type Photo } from "@/lib/crowd"
-import { analyzePhoto, currentPromptVersion } from "@/lib/analysis"
+import { normalizeAnalysis, pageWindow, percentageOf, promptVersionOf, PROMPT_PATTERN, type Photo } from "@/lib/crowd"
+import { agentInfo, analyzePhoto } from "@/lib/analysis"
+import { analysisRow, flushIceberg, recordAnalysis } from "@/lib/iceberg"
 import { apiError } from "@/lib/api"
 export const dynamic = "force-dynamic"
 export const maxDuration = 600
@@ -14,17 +17,38 @@ export async function GET(request: Request) {
         const window = pageWindow(stored.length, params.get("page"), params.get("pageSize") ?? undefined)
         const page = stored.slice((window.page - 1) * window.pageSize, window.end)
         // Ask first: without the version there is no way to tell a cached answer from
-        // a stale one, and the cache keys are versioned.
-        const promptVersion = await currentPromptVersion()
+        // a stale one, and the cache keys are versioned. The same answer names the
+        // model that produced it, which is what the history row records.
+        const agent = await agentInfo()
+        const promptVersion = agent.promptVersion
+        // The history write runs after the response, never inside it: a page load must
+        // not wait on a table commit. Off by default, so this is a no-op on a clone.
+        after(() => flushIceberg())
         let analysisWarning: string | null = null
         const photos: Photo[] = []
         for (const object of page) {
             const meta = await photoMeta(object.path)
             let analysis = await getCachedResult(object.path, promptVersion)
             if (!analysis) {
+                const started = Date.now()
                 try {
                     analysis = await analyzePhoto(object.path)
+                    const latencyMs = Date.now() - started
                     await putCachedResult(object.path, analysis)
+                    // The answer names its own prompt; fall back to the one in force
+                    // only when an older agent image answers without one.
+                    const answered = analysis as { prompt_version?: unknown } | null
+                    recordAnalysis(analysisRow({
+                        runId: randomUUID(),
+                        photoPath: object.path,
+                        // The camera's own clock, null when the file has no date tag.
+                        capturedAt: meta.capturedAt,
+                        analyzedAt: new Date(),
+                        promptVersion: promptVersionOf(answered?.prompt_version) ?? promptVersion,
+                        agent,
+                        latencyMs,
+                        analysis,
+                    }))
                 } catch (_error) {
                     analysisWarning = "Some photos could not be analyzed. The local inference server may be busy or offline — retry shortly."
                 }

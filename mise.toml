@@ -21,6 +21,10 @@ S3_ENDPOINT = "http://localhost:9000"
 S3_USE_TLS = "false"
 S3_PHOTOS_BUCKET = "snaps"
 S3_RESULTS_BUCKET = "analysis"
+# Bucket that holds the Apache Iceberg analyses table. Enable it once with
+# `mise run iceberg-enable`: there is no global switch, enablement is per bucket.
+# ICEBERG_ENABLED is deliberately absent here, so a value in .env or the shell wins.
+S3_ICEBERG_BUCKET = "warehouse"
 # Scoped service user provisioned by `mise run storage-iam`
 S3_APP_USER = "crowd-counter"
 S3_APP_SECRET = "crowd-counter-dev-secret"
@@ -195,7 +199,7 @@ description = "Create the snaps and analysis buckets if they are missing"
 depends = ["aws-setup"]
 run = """
 set -eo pipefail
-for b in "$S3_PHOTOS_BUCKET" "$S3_RESULTS_BUCKET"; do
+for b in "$S3_PHOTOS_BUCKET" "$S3_RESULTS_BUCKET" "$S3_ICEBERG_BUCKET"; do
   if aws s3api head-bucket --bucket "$b" >/dev/null 2>&1; then
     echo "bucket $b exists"
   else
@@ -214,8 +218,9 @@ set -eo pipefail
 # cannot reach: 'aws iam' is not routed to this endpoint. These are SigV4-signed
 # curl calls, all idempotent PUTs. Verify on first run against your container.
 EP="$S3_ENDPOINT"
-POLICY=$(printf '{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":["s3:*"],"Resource":["arn:aws:s3:::%s","arn:aws:s3:::%s/*","arn:aws:s3:::%s","arn:aws:s3:::%s/*"]}]}' \\
-  "$S3_PHOTOS_BUCKET" "$S3_PHOTOS_BUCKET" "$S3_RESULTS_BUCKET" "$S3_RESULTS_BUCKET")
+POLICY=$(printf '{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":["s3:*"],"Resource":["arn:aws:s3:::%s","arn:aws:s3:::%s/*","arn:aws:s3:::%s","arn:aws:s3:::%s/*","arn:aws:s3:::%s","arn:aws:s3:::%s/*"]}]}' \\
+  "$S3_PHOTOS_BUCKET" "$S3_PHOTOS_BUCKET" "$S3_RESULTS_BUCKET" "$S3_RESULTS_BUCKET" \
+  "$S3_ICEBERG_BUCKET" "$S3_ICEBERG_BUCKET")
 USER_BODY=$(printf '{"secretKey":"%s","status":"enabled"}' "$S3_APP_SECRET")
 
 signed_put() { # $1=path-with-query  $2=json body
@@ -241,6 +246,36 @@ echo "policy crowd-counter bound to $S3_APP_USER"
 [tasks.storage-provision]
 description = "Buckets plus the scoped service user in one step"
 depends = ["buckets", "storage-iam"]
+
+# ---------------------------------------------------------------------------
+# Apache Iceberg: the analyses table, off by default in the app
+# ---------------------------------------------------------------------------
+
+[tasks.iceberg-enable]
+description = "Enable the table bucket ($S3_ICEBERG_BUCKET); a per-bucket admin call, idempotent"
+depends = ["buckets"]
+run = """
+set -eo pipefail
+body_hash=$(printf '' | shasum -a 256 | cut -d' ' -f1)
+curl --fail-with-body --silent --show-error \
+  --aws-sigv4 "aws:amz:$AWS_REGION:s3" \
+  --user "$RUSTFS_ACCESS_KEY:$RUSTFS_SECRET_KEY" \
+  --header "x-amz-content-sha256: $body_hash" \
+  --request PUT "$S3_ENDPOINT/iceberg/v1/buckets/$S3_ICEBERG_BUCKET"
+echo
+"""
+
+[tasks.iceberg-init]
+description = "Create crowd.analyses (format v2) partitioned by day(captured_at)"
+run = 'uv run --with duckdb==$DUCKDB_VERSION python scripts/iceberg/analyses.py init'
+
+[tasks.iceberg-report]
+description = "Per-day totals from the analyses table, plus the rows a date filter would drop"
+run = 'uv run --with duckdb==$DUCKDB_VERSION python scripts/iceberg/analyses.py report'
+
+[tasks.iceberg-state]
+description = "Show the table's format version, partition specs and columns from the catalog"
+run = 'uv run --with duckdb==$DUCKDB_VERSION python scripts/iceberg/analyses.py state'
 
 # ---------------------------------------------------------------------------
 # Apps

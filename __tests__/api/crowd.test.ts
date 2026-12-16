@@ -10,12 +10,23 @@ const storage = vi.hoisted(() => ({
     getPhoto: vi.fn(),
     putPhoto: vi.fn(),
     deletePhoto: vi.fn(),
+    parseEndpoint: () => ({ endPoint: "localhost", port: 9000, useSSL: false }),
 }))
 const analyzePhoto = vi.hoisted(() => vi.fn())
-const currentPromptVersion = vi.hoisted(() => vi.fn())
+const agentInfo = vi.hoisted(() => vi.fn())
+const recordAnalysis = vi.hoisted(() => vi.fn())
+const flushIceberg = vi.hoisted(() => vi.fn(async () => undefined))
 vi.mock("server-only", () => ({}))
 vi.mock("@/lib/storage", () => storage)
-vi.mock("@/lib/analysis", () => ({ analyzePhoto, currentPromptVersion, AGENT_URL: "http://agent:8000", AGENT_TIMEOUT_MS: 1000 }))
+vi.mock("@/lib/analysis", () => ({ analyzePhoto, agentInfo, AGENT_URL: "http://agent:8000", AGENT_TIMEOUT_MS: 1000 }))
+// The history write is a side quest: the row builder stays real, the commit does not,
+// so these tests assert what would be written without spawning a writer.
+vi.mock("@/lib/iceberg", async importOriginal => ({
+    ...(await importOriginal<typeof import("@/lib/iceberg")>()),
+    recordAnalysis,
+    flushIceberg,
+}))
+vi.mock("next/server", () => ({ after: (task: () => unknown) => { void task() } }))
 
 import { GET as images } from "@/app/api/images/route"
 import { POST as reset } from "@/app/api/reset/route"
@@ -26,8 +37,8 @@ const PROMPT_VERSION = "90e862a9591b"
 
 beforeEach(() => {
     vi.clearAllMocks()
-    storage.photoMeta.mockResolvedValue({ latitude: null, longitude: null })
-    currentPromptVersion.mockResolvedValue(PROMPT_VERSION)
+    storage.photoMeta.mockResolvedValue({ latitude: null, longitude: null, capturedAt: null })
+    agentInfo.mockResolvedValue({ promptVersion: PROMPT_VERSION, provider: "lmstudio", model: "qwen/qwen2.5-vl-7b", maxDimension: 1280 })
 })
 
 describe("crowd API", () => {
@@ -39,7 +50,11 @@ describe("crowd API", () => {
         storage.getCachedResult.mockImplementation(async (path: string) =>
             path === "cached.JPG" ? { total_attendees: 12, raised_hands: 3, caption: "Cached" } : null
         )
-        analyzePhoto.mockResolvedValueOnce({ total_attendees: 30, raised_hands: 6, caption: "Fresh" })
+        storage.photoMeta.mockImplementation(async (path: string) => ({
+            latitude: null, longitude: null,
+            capturedAt: path === "new.JPG" ? "2026-01-09T09:00:00" : null,
+        }))
+        analyzePhoto.mockResolvedValueOnce({ total_attendees: 30, raised_hands: 6, caption: "Fresh", prompt_version: PROMPT_VERSION })
         const response = await images(new Request("http://localhost/api/images"))
         expect(response.status).toBe(200)
         const body = await response.json()
@@ -48,15 +63,35 @@ describe("crowd API", () => {
         expect(body.prompt).toContain("ADK agent")
         expect(analyzePhoto).toHaveBeenCalledTimes(1)
         expect(analyzePhoto).toHaveBeenCalledWith("new.JPG")
-        expect(storage.putCachedResult).toHaveBeenCalledWith("new.JPG", { total_attendees: 30, raised_hands: 6, caption: "Fresh" })
+        expect(storage.putCachedResult).toHaveBeenCalledWith("new.JPG", {
+            total_attendees: 30, raised_hands: 6, caption: "Fresh", prompt_version: PROMPT_VERSION,
+        })
         expect(storage.getPhoto).not.toHaveBeenCalled()
         // The cache is asked about the prompt in force, so a stale entry cannot answer.
         expect(storage.getCachedResult).toHaveBeenCalledWith("cached.JPG", PROMPT_VERSION)
         expect(storage.getCachedResult).toHaveBeenCalledWith("new.JPG", PROMPT_VERSION)
         expect(body.promptVersion).toBe(PROMPT_VERSION)
+
+        // One history row for the one fresh analysis, carrying the camera's own clock
+        // and the model that produced the answer. Cached photos add nothing.
+        expect(recordAnalysis).toHaveBeenCalledTimes(1)
+        expect(recordAnalysis).toHaveBeenCalledWith(expect.objectContaining({
+            photo_path: "new.JPG",
+            captured_at: "2026-01-09T09:00:00",
+            provider: "lmstudio",
+            model: "qwen/qwen2.5-vl-7b",
+            max_dimension: 1280,
+            prompt_version: PROMPT_VERSION,
+            attendees: 30,
+            hands: 6,
+            percentage: 20,
+            caption: "Fresh",
+        }))
+        // The commit is scheduled for after the response, never inside it.
+        expect(flushIceberg).toHaveBeenCalled()
     })
     it("still serves the cache when the agent cannot say which prompt is in force", async () => {
-        currentPromptVersion.mockResolvedValueOnce(null)
+        agentInfo.mockResolvedValueOnce({ promptVersion: null, provider: null, model: null, maxDimension: null })
         storage.listPhotos.mockResolvedValue([{ path: "cached.JPG", size: 10, modified: new Date("2026-09-21T00:00:00Z") }])
         storage.getCachedResult.mockResolvedValue({ total_attendees: 12, raised_hands: 3, caption: "Cached" })
         const body = await (await images(new Request("http://localhost/api/images"))).json()

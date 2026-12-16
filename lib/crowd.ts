@@ -55,7 +55,10 @@ export const PROMPT_PATTERN = `POST /analyze  (ADK agent service)
 -- 4. Results are cached in 'analysis' at <prompt_version>/<photo>.json and stamped onto
 --    the photo's S3 metadata/tags with the same version, so a photo is not sent to the
 --    model again while the prompt version is unchanged. Edit the prompt and the version
---    changes, the cache key no longer matches, and the photo is re-analysed on demand.`
+--    changes, the cache key no longer matches, and the photo is re-analysed on demand.
+-- 5. With ICEBERG_ENABLED on, every fresh analysis is also appended to an Apache
+--    Iceberg table (crowd.analyses) as history: one row per run, one commit per batch.
+--    The cache above stays the fast path and answers on its own when the table does not.`
 
 /**
  * A prompt version is the first 12 hex of the prompt file's sha256. It becomes an S3
