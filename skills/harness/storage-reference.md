@@ -44,6 +44,7 @@ Sign with `curl --aws-sigv4 "aws:amz:us-east-1:s3" --user KEY:SECRET` and pass t
 
 ## Apache Iceberg (phases B1–B5)
 
+- Format version: **2**. Version 3 is rejected by this catalog and client support lags; version 1 has no useful row-level deletes. Write v2 and say so.
 - Enable a bucket: signed `PUT :9000/iceberg/v1/buckets/<bucket>`, answer `enabled: true`; read state with `GET` on the same path. There is no global flag: enablement is a per-bucket admin call (`admin:SetTableBucket`), and no `RUSTFS_ICEBERG_*` env var exists. Knobs are `RUSTFS_TABLE_CATALOG_*`.
 - **Always pass `warehouse`.** `GET /iceberg/v1/config` without it answers `warehouse: default`, and every later call fails `400 bucket default is not table-enabled`. The client appends `/v1` itself, so the catalog URI is `:9000/iceberg`.
 - Clients: catalog URI `:9000/iceberg`, warehouse = bucket name, SigV4 signing name `s3`, region `us-east-1`, path-style for file access. Sign the catalog *and* the file requests.
