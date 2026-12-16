@@ -1,0 +1,49 @@
+# Pre-commit hooks for Smart Crowd Counter.
+#
+# The hook runs `mise run check`, which is the static half of `mise run verify`: the
+# checks that read files and report on them. Tests are deliberately absent. A commit
+# gate that can fail for a reason unrelated to the change in hand is a gate people learn
+# to bypass, and `--no-verify` on a test failure teaches the habit. Tests still run in
+# `mise run verify` and in CI, where a failure is the point rather than an interruption.
+#
+# Install once per clone:
+#
+#   mise run hooks-install
+#
+# Licence headers are not checked here: every file written for this repo is Apache-2.0
+# under the NOTICE, and the vendored Ossie copies keep their own upstream headers
+# verbatim, which a header hook would rewrite.
+
+default_install_hook_types: [pre-commit, commit-msg]
+
+repos:
+  # Conventional Commits. The commit-msg hook at .git/hooks is installed from a personal
+  # global template, so a fresh clone has none; this makes the rule part of the repo.
+  - repo: https://github.com/compilerla/conventional-pre-commit
+    rev: v4.0.0
+    hooks:
+      - id: conventional-pre-commit
+        stages: [commit-msg]
+        args: ["feat", "fix", "docs", "style", "refactor", "perf", "test", "build", "ci", "chore", "revert"]
+
+  # The static sensors. `always_run` because the sensors read tracked files by path
+  # rather than by the staged set, so skipping on a no-match commit would let a broken
+  # file through; `pass_filenames: false` because mise owns the file list.
+  - repo: local
+    hooks:
+      - id: mise-check
+        name: mise run check (static sensors, no tests)
+        entry: mise run check
+        language: system
+        pass_filenames: false
+        always_run: true
+
+      # Credential scan over the added lines of the staged diff. This began life as a
+      # personal hook in ~/.git-template/hooks/, which a fresh clone never had, so the
+      # script now lives in the repo and this entry is what makes it run everywhere.
+      - id: secret-scan
+        name: secret scan (staged changes)
+        entry: bash scripts/harness/secret-scan.sh
+        language: system
+        pass_filenames: false
+        always_run: true

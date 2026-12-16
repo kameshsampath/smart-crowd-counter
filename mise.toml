@@ -65,6 +65,18 @@ AWS_DEFAULT_REGION = "us-east-1"
 description = "All fast sensors: S3-only guard, doc budgets, Ossie conformance, prompt keys, shellcheck, typecheck, unit tests"
 depends = ["check-s3-only", "check-doc-size", "check-ossie", "check-prompt-keys", "shellcheck", "typecheck", "test"]
 
+[tasks.check]
+description = "The static sensors only, no tests: what the pre-commit hook runs. Proves files are well formed, not that the app works"
+depends = ["check-s3-only", "check-doc-size", "check-ossie", "check-prompt-keys", "shellcheck", "typecheck"]
+
+[tasks.hooks-install]
+description = "Install the pre-commit hook (mise run check plus a Conventional Commits check) into this clone"
+run = 'uvx pre-commit install --install-hooks'
+
+[tasks.hooks-run]
+description = "Run the pre-commit hook over every tracked file, as a CI job would"
+run = 'uvx pre-commit run --all-files'
+
 [tasks.corpus]
 description = "Generate a synthetic photo corpus with manifest.json into .corpus/ (COUNT=24 SEED=20260109, OUT to change directory)"
 run = 'node scripts/generate-sample-photos.mjs --count "${COUNT:-24}" --seed "${SEED:-20260109}" --out "${OUT:-.corpus}"'
@@ -82,8 +94,8 @@ description = "Fail if a vendor-specific storage server, CLI, license or SDK ref
 run = 'bash scripts/harness/check-s3-only.sh'
 
 [tasks.check-ossie]
-description = "Fail if the semantic model deviates from the vendored Apache Ossie schema (0.3.0.dev0)"
-run = 'uv run --with "jsonschema>=4.26.0" --with "pyyaml>=6.0.3" python scripts/harness/check_ossie.py semantic/crowd.yaml'
+description = "Validate the semantic model with Apache Ossie's own validator against the vendored schema (0.3.0.dev0)"
+run = 'uv run --with "jsonschema>=4.26.0" --with "pyyaml>=6.0.3" --with "sqlglot>=30.29.0" python scripts/harness/ossie_validate.py semantic/crowd.yaml --schema semantic/schema/ossie-schema.json'
 
 [tasks.check-prompt-keys]
 description = "Fail if the vision prompt drops a key the agent and the app both parse"
