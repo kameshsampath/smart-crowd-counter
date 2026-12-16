@@ -81,18 +81,28 @@ export type Photo = {
     caption: string | null
 }
 
-/**
- * The photos the map can pin. Written once because the map numbers its pins from it and
- * the photo table shows those numbers: two copies of the predicate is how a row ends up
- * pointing at the wrong pin.
- */
-export function pinnedPhotos(photos: Photo[]): Photo[] {
-    return photos.filter(photo => typeof photo.latitude === "number" && typeof photo.longitude === "number")
-}
+/** A place on the map and the photos taken there. */
+export type MapPin = { latitude: number; longitude: number; photos: Photo[] }
 
-/** The pin number for each photo that has one, keyed by path, numbered from 1. */
-export function pinNumbers(photos: Photo[]): Map<string, number> {
-    return new Map(pinnedPhotos(photos).map((photo, index) => [photo.path, index + 1]))
+/**
+ * One pin per distinct coordinate, each carrying the photos at that point.
+ *
+ * Grouping by coordinate rather than per photo, because a photo's position is its own
+ * fact and two photos a few metres apart are not two places. The number on the pin is how
+ * many photos it holds, which is what the popup lists; it is not an index, and it is not
+ * a count of sessions. Photos without a full location are left out, since there is nowhere
+ * to draw them.
+ */
+export function mapPins(photos: Photo[]): MapPin[] {
+    const byPlace = new Map<string, MapPin>()
+    for (const photo of photos) {
+        if (typeof photo.latitude !== "number" || typeof photo.longitude !== "number") continue
+        const key = `${photo.latitude},${photo.longitude}`
+        const pin = byPlace.get(key)
+        if (pin) pin.photos.push(photo)
+        else byPlace.set(key, { latitude: photo.latitude, longitude: photo.longitude, photos: [photo] })
+    }
+    return [...byPlace.values()]
 }
 
 export function exceedsMaxDimension(width: number, height: number): boolean {
