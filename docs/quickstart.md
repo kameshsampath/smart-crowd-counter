@@ -101,7 +101,10 @@ mise run agent-dev           # shell one
 mise run web-dev             # shell two
 ```
 
-**Done when** <http://localhost:3000> loads and `curl -s localhost:8000/health` answers.
+**Done when** <http://localhost:3000> loads and `curl -s localhost:8000/health` answers. The table itself is step A's check, and step D proves the writer.
+
+> [!TIP]
+> `ICEBERG_ENABLED` is read when the web app starts, not per request, so set it before `mise run web-dev`. If step D shows no new rows, check this first: nothing in the app fails when the flag is off, so a stale `web-dev` looks exactly like a working one.
 
 ### Step C. Give the table something to say
 

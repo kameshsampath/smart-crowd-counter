@@ -251,9 +251,13 @@ def append(rows: list[dict]) -> dict:
     if not rows:
         return {"rows": 0}
     con = connect()
-    placeholders = ",".join("(" + ",".join(["?"] * len(COLUMNS)) + ")" for _ in rows)
+    # The column list is named rather than left to position: a table that drifted from
+    # COLUMNS then fails on the column it disagrees about instead of a bare count
+    # mismatch, and the app logs that message rather than dropping rows unexplained.
+    columns = ", ".join(name for name, _kind in COLUMNS)
+    placeholders = ", ".join("(" + ", ".join(["?"] * len(COLUMNS)) + ")" for _ in rows)
     values = [value for row in rows for value in _row_values(row)]
-    con.execute(f"INSERT INTO {qualified()} VALUES {placeholders}", values)
+    con.execute(f"INSERT INTO {qualified()} ({columns}) VALUES {placeholders}", values)
     total = con.execute(f"SELECT count(*) FROM {qualified()}").fetchone()[0]
     return {"rows": len(rows), "total_rows": total, "batch_size": len(rows), **(state_of_snapshots(con))}
 
