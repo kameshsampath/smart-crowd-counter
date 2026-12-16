@@ -203,15 +203,16 @@ node scripts/check-gps.mjs path/to/photo.jpg
 ## Verify
 
 ```sh
-mise run verify     # S3-only guard, doc budgets, shellcheck, typecheck, unit tests
-mise run env-check  # toolchain plus the model server, see above
+mise run verify       # S3-only guard, doc budgets, prompt keys, shellcheck, typecheck, unit tests
+mise run env-check    # toolchain plus the model server, see above
+mise run agent-smoke  # one photo through the running agent: needs the model, not part of verify
 npm run build
 ```
 
 After `docker compose up` or `scripts/dev.*`, check that the homepage, `/api/file-count`, and a static asset return HTTP 200. Then upload and analyze a real conference photo.
 
 > [!NOTE]
-> The first analysis of a photo takes tens of seconds on local hardware: the agent reads the object, downscales it in memory to a 1280 px edge, and waits on the model. Repeat views are free, because the result is cached in the photo's object metadata and in the `analysis` bucket.
+> The first analysis of a photo takes tens of seconds on local hardware: the agent reads the object, downscales it in memory to a 1280 px edge, and waits on the model. Repeat views are free, because the result is cached in the photo's object metadata and in the `analysis` bucket, keyed by the prompt version in force: `analysis/<prompt_version>/<photo>.json`. Edit [`agent/prompts/crowd-v1.md`](agent/prompts/crowd-v1.md) and the version changes with it, so the next visit re-analyses instead of serving an answer that no longer matches the instructions. "Under the hood" in the dashboard shows the version in force.
 
 ## API routes
 

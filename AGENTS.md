@@ -10,9 +10,10 @@ A local, self-contained AI app: Next.js frontend/API, RustFS (Apache-2.0, single
 | `npm run dev` | Run Next.js dev server |
 | `npm test` | Run vitest tests |
 | `npm run build` | Production build |
-| `mise run verify` | Sensors: S3-only guard, doc budgets, shellcheck, typecheck, tests |
+| `mise run verify` | Sensors: S3-only guard, doc budgets, prompt keys, shellcheck, typecheck, tests |
 | `mise run env-check` | Toolchain, storage settings, and `lms ls`/`lms ps`/`lms server status` for the default provider; exits non-zero when not ready |
 | `mise run corpus` | Generate a synthetic photo corpus plus `manifest.json` into `.corpus/` (`COUNT`, `SEED`, `OUT`); the five edge cases come first |
+| `mise run agent-smoke` | Send one sample photo through the running agent and check the four parsed keys plus the prompt version (needs the model; never part of `verify`) |
 | `mise run storage-up` | Start RustFS alone (S3 :9000, console :9001) |
 | `mise run storage-provision` | Create buckets and the scoped service user |
 | `mise run images-build` | Build the web and agent images, tagged `$DOCKERHUB_USER/smart-crowd-counter-*:$IMAGE_TAG` |
@@ -27,6 +28,7 @@ A local, self-contained AI app: Next.js frontend/API, RustFS (Apache-2.0, single
 - `app/` — Next.js App Router pages and API routes
 - `lib/` — server modules: `storage.ts` (S3 client), `analysis.ts` (agent HTTP client), `crowd.ts` (types, validation, prompt pattern), `reset-token.ts` (HMAC retry tokens)
 - `agent/` — Google ADK agent (`src/smart_crowd_counter/`), FastAPI service exposing `POST /analyze` and `GET /health`
+- `agent/prompts/crowd-v1.md` — the vision prompt. Its version is the first 12 hex characters of the file's sha256, which the agent reports as `prompt_version`; the app uses it in the cache key and the photo stamp
 - `mise.toml` — tools, environment and the task contract for the local stack
 - `scripts/` — `dev.sh` (WSL2/Linux/macOS) and `dev.ps1` (Windows PowerShell) wrappers that start the compose stack and warn when the model server is unreachable, `generate-sample-photos.mjs` (`--count` corpora plus `manifest.json`), plus `scripts/harness/` sensor bodies
 - `skills/harness/` — agent-only build discipline: phases, sensors, commit rules, storage reference
@@ -40,7 +42,8 @@ A local, self-contained AI app: Next.js frontend/API, RustFS (Apache-2.0, single
 ## Conventions
 
 - Configuration comes from plain environment variables (see `.env.example`); the app never reads credential files.
-- Photos live in the `snaps` bucket; analysis results are cached as JSON in the `analysis` bucket keyed by photo path.
+- Photos live in the `snaps` bucket; analysis results are cached as JSON in the `analysis` bucket at `<prompt_version>/<photo>.json`, keyed by photo path and prompt version.
+- The vision prompt is `agent/prompts/crowd-v1.md` and nothing else: the file's bytes are sent as the instruction, so a header or a comment would reach the model. The version is the first 12 hex of its sha256, so an edit changes it without a bump; `mise run check-prompt-keys` fails if an edit drops a key the parsers read.
 - GPS is stored as S3 object metadata at upload time, so any S3-compatible store keeps the map working.
 - The ADK agent reaches the host model through LiteLLM. `LLM_PROVIDER` selects `lmstudio` (OpenAI API on :1234, `lm_studio/<model>`, the default) or `ollama` (:11434, `ollama_chat/<model>`), and `AGENT_MODEL` is the model id inside that runtime, so the two providers use different id formats: LM Studio catalog ids from `lms ls`, Ollama tags. `.env.example` is the single place the defaults live: the launchers read it and then apply `.env` overrides, so do not repeat model ids or base URLs in scripts.
 - Storage code uses the S3 API only, through `@aws-sdk/client-s3` (web) and `boto3` (agent), so RustFS, SeaweedFS and AWS stay interchangeable. `mise run check-s3-only` bans vendor-specific server, CLI, license and SDK references in code, config and lockfiles; only `skills/` and `scripts/harness/` may narrate the migration.
