@@ -76,7 +76,7 @@ Then: format version 2, so every client reads it, and an `analyses` table with `
 
 ### B4 — Evolution
 
-One partition-spec change and one schema change, both on a table that already holds rows, both proven by reading the old rows afterwards. `mise run iceberg-demo` prints files and manifests planned before and after, which is the honest metric; wall-clock claims at this size are not measurable and are not made. Also `docs/why-iceberg.md`, problem by problem, with the cases where Apache Iceberg is the wrong tool.
+One partition-spec change and one schema change, both on a table that already holds rows, both proven by reading the old rows afterwards. `mise run iceberg-demo` prints files and manifests planned before and after, which is the honest metric; wall-clock claims at this size are not measurable and are not made. Also `docs/why-apache-iceberg.md`, problem by problem, with the cases where Apache Iceberg is the wrong tool.
 
 ### B5 — Talk to data
 

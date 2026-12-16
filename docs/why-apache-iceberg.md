@@ -10,6 +10,19 @@ This page explains what a table format adds, what it costs, and when you should 
 
 The app wrote one JSON object per photo into a results bucket, and stamped the counts onto the photo's own metadata. That is the baseline this page compares against. The last release without any Apache Iceberg code path is commit `85a9131`, published as the `0.1.0` images.
 
+## Which problem do you have?
+
+| What you are fighting | Capability | Section |
+|---|---|---|
+| Readers disagree on field names | Schema evolution, plus a mapping table | 1.1 |
+| Every question reads every file | Partitioning and pruning | 2.1 |
+| The partition you chose is wrong | Partition evolution | 2.2 |
+| Analysts want exports | One open spec, many engines | 2.3 |
+| Two writers overwrite each other | Atomic commits | 3.1 |
+| You cannot reproduce last week | Snapshots | 3.2 |
+| Comparing models means re-running | Rows that stay | 4.1 |
+| The same photo gives a different count | Every run is a row | 4.2 |
+
 ## Theme 1: the shape of the data
 
 ### 1.1 One name for one fact
@@ -156,6 +169,50 @@ One row per run, not one row per photo.
 > [!WARNING]
 > Use `TIMESTAMP`, not `TIMESTAMPTZ`, for a partition column unless every writer shares one time zone. Partition values are computed from the session's zone, so a writer in another zone writes into the wrong partition and reports no error.
 
+### The same thing in SQL
+
+DuckDB 1.5 shape, and a sketch rather than a tested script. The spike confirms the partition clause and the write path before anything depends on them.
+
+```sql
+CREATE SCHEMA IF NOT EXISTS crowd;
+
+CREATE TABLE crowd.analyses (
+    run_id         VARCHAR NOT NULL,
+    photo_path     VARCHAR NOT NULL,
+    captured_at    TIMESTAMP,
+    analyzed_at    TIMESTAMP NOT NULL,
+    provider       VARCHAR,
+    model          VARCHAR,
+    prompt_version VARCHAR NOT NULL,
+    attendees      INTEGER,
+    hands          INTEGER,
+    percentage     DOUBLE,
+    caption        VARCHAR,
+    latency_ms     INTEGER
+) PARTITIONED BY (day(captured_at));
+
+INSERT INTO crowd.analyses
+SELECT * FROM read_json_auto('batch/*.json');
+
+SELECT model,
+       count(*)        AS runs,
+       avg(attendees)  AS avg_attendees
+FROM crowd.analyses
+WHERE captured_at >= TIMESTAMP '2026-01-09'
+  AND captured_at <  TIMESTAMP '2026-01-16'
+GROUP BY model;
+```
+
+## Moving from JSON to a table
+
+Do not stop writing JSON on day one. Write both for a while.
+
+The cache keeps the app fast, and it keeps the app working when the catalog is down, restarting or half-configured. The table accumulates history next to it. When the rows have agreed with the cache for a week, point analysis at the table and leave the cache as the read path.
+
+If the table turns out wrong, delete it. Nothing else in the app changed, and the photos and their cached results are untouched.
+
+Backfilling old results is optional. A small script reads the cached JSON objects and appends rows, and the `analyzed_at` you write is the time of the backfill, not of the original run. Say so in the row, or omit it rather than invent one.
+
 ## Compared with the alternatives
 
 | | Ask a new question | Schema change | Other tools | Concurrent writers | Upkeep |
@@ -190,6 +247,13 @@ Pin one format version and write down why. This app uses **format version 2**, b
 Format version 3 adds deletion vectors, row lineage and a few other things. Clients lag behind it, and the catalog used here rejects it. Version 1 is still readable, but it has no row-level deletes worth having. Version 2 is the safe middle and the one to start with.
 
 The catalog is a separate choice from the format. This app uses the object store's own Apache Iceberg REST catalog. Apache Polaris is the portable alternative when you want a catalog that many engines share and that lives outside the store.
+
+| Client | Version | Reads | Writes |
+|---|---|---|---|
+| DuckDB | 1.5.5 | yes | yes |
+| PyIceberg | 0.10.0 | yes | no, its commits need a vendored signing adapter |
+| Apache Iceberg format | 2 | yes | yes |
+
 
 ## How to tell if it helps
 
