@@ -12,7 +12,7 @@ The app wrote one JSON object per photo into a results bucket, and stamped the c
 
 ## Theme 1: the shape of the data
 
-### 1. One name for one fact
+### 1.1 One name for one fact
 
 **The problem.** Model output changes. You add a field, rename one, drop one. Old JSON files keep the old shape, so every reader has to check which version it received. Nothing tells you which files are old.
 
@@ -40,7 +40,7 @@ If you own the writer, you need no table at all: the key names in your prompt ar
 
 ## Theme 2: reading the data
 
-### 2. Read only what a query needs
+### 2.1 Read only what a query needs
 
 **The problem.** A dashboard load lists the photos, reads metadata for each one, then fetches a cached result. At eight photos you do not notice. At ten thousand, every page view walks the library. Filters do not help, because nothing knows what is inside a file until it opens it.
 
@@ -50,12 +50,14 @@ Partition on purpose. A partition is worth having when a query filters on it and
 
 **In this app.** Partition by `day(captured_at)`. Add `city` only if the questions start filtering by city. Do not partition on `photo_path` or `run_id`.
 
+A low-cardinality column such as `model` is a fair candidate, but each partition costs a file per commit, and a batch carrying three models then writes three files instead of one. Add it when queries filter on it and the row count justifies the extra files. That second step is exactly what partition evolution is for, and 2.2 shows it.
+
 - **Good for** questions that narrow by time or place.
 - **Costs** small files when you over-partition, and a layout you have to think about.
 
 **Read more:** [partitioning](https://iceberg.apache.org/docs/latest/partitioning/)
 
-### 3. Change the partition layout later
+### 2.2 Change the partition layout later
 
 **The problem.** The first partition is a guess. You choose day because that is how uploads arrive, then the real questions turn out to be per site. With plain files, fixing the guess means rewriting the dataset, so teams stop fixing it.
 
@@ -68,7 +70,7 @@ Partition on purpose. A partition is worth having when a query filters on it and
 
 **Read more:** [partition evolution](https://iceberg.apache.org/docs/latest/evolution/#partition-evolution)
 
-### 4. Read the same table with other tools
+### 2.3 Read the same table with other tools
 
 **The problem.** Someone wants the average hands-up rate per city. With JSON files they either get a new endpoint, write an export job, or scrape the bucket. Each consumer builds a copy and its own parser, and the copies drift apart.
 
@@ -83,7 +85,7 @@ Partition on purpose. A partition is worth having when a query filters on it and
 
 ## Theme 3: writing the data
 
-### 5. Many writers, one table
+### 3.1 Many writers, one table
 
 **The problem.** Photos arrive from many sites at the same time. With one file per photo, the last write wins and nothing records what it replaced. You also cannot tell a half-finished batch from a complete one, because a reader can see part of it and believe it saw all of it.
 
@@ -96,7 +98,7 @@ Partition on purpose. A partition is worth having when a query filters on it and
 
 **Read more:** [reliability](https://iceberg.apache.org/docs/latest/reliability/)
 
-### 6. Keep every answer
+### 3.2 Keep every answer
 
 **The problem.** Overwriting a cache destroys the previous answer. When a model upgrade moves counts by twenty percent, there is nothing to compare against, and you cannot rebuild last week's dashboard.
 
@@ -111,18 +113,18 @@ Partition on purpose. A partition is worth having when a query filters on it and
 
 ## Theme 4: working with models
 
-### 7. Compare models
+### 4.1 Compare models
 
 **The problem.** Is the seven billion parameter model worth five gigabytes over the three billion one? To answer that you need the same photos scored by both. One JSON per photo can hold only the latest answer, so a comparison means re-running and overwriting.
 
-**How Apache Iceberg helps.** Nothing extra. This follows from sections 1, 2 and 6: when a run is a row and rows stay, comparison is a query.
+**How Apache Iceberg helps.** Nothing extra. This follows from 1.1, 2.1 and 3.2: when a run is a row and rows stay, comparison is a query.
 
 **In this app.** Rows carry `model`, `provider`, `prompt_version` and `latency_ms`. Group by model, and compare the error against the known counts in the sample set.
 
 - **Good for** choosing a model with evidence instead of a hunch.
 - **Costs** storage. Every experiment adds rows, which is a better problem than losing the experiment.
 
-### 8. Repeats are not noise
+### 4.2 Repeats are not noise
 
 **The problem.** A vision model is not deterministic. Run the same photo twice with the same prompt and you can get 17 people, then 19. Our app hides this by caching the first answer against the photo path and never running again. The number looks stable because it is frozen, not because it repeats.
 
@@ -144,7 +146,7 @@ One row per run, not one row per photo.
 | `captured_at` | timestamp | `day(captured_at)` | When the photo was taken, from EXIF. The first partition |
 | `city` | string | `identity(city)`, optional | Add it only when queries filter by city |
 | `analyzed_at` | timestamp | | When the model ran. Keeps input time separate from processing time |
-| `provider`, `model` | string | | Which runtime and which weights produced this row |
+| `provider`, `model` | string | not at first, see 2.1 | Which runtime and which weights produced this row |
 | `prompt_version` | string | | Which instructions. Makes a prompt change testable |
 | `attendees`, `hands` | int | | The two counts the model returns. Nullable, because it sometimes cannot answer |
 | `percentage` | double | | Derived. Store it or compute it, but pick one |
