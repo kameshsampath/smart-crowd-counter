@@ -13,7 +13,7 @@ import { AGENT_TIMEOUT_MS, AGENT_URL } from "./analysis"
  */
 
 export type AskOutcome =
-    | { ok: true; sql: string; columns: string[]; rows: unknown[][]; truncated: boolean; question: string }
+    | { ok: true; sql: string; columns: string[]; datatypes: (string | null)[]; rows: unknown[][]; truncated: boolean; question: string }
     | { ok: false; reason: string; sql?: string }
 
 /** How many turns a question gets before the clarification is returned to the person. */
@@ -112,7 +112,7 @@ export async function ask(
             lastSql = compiled.sql
             const result = await deps.runQuery(compiled.sql, { limit: compiled.limit })
             if (result.error) return { ok: false, reason: result.error, sql: compiled.sql }
-            return { ok: true, sql: compiled.sql, columns: result.columns, rows: result.rows, truncated: result.truncated, question }
+            return { ok: true, sql: compiled.sql, columns: result.columns, datatypes: compiled.datatypes, rows: result.rows, truncated: result.truncated, question }
         } catch (error) {
             feedback = error instanceof Error ? error.message : String(error)
             if (turn === MAX_TURNS) {

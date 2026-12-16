@@ -25,7 +25,12 @@ export type StructuredQuery = {
     limit: number | null
 }
 
-export type CompiledQuery = { sql: string; columns: string[]; limit: number }
+/**
+ * `datatypes` runs parallel to `columns`: the type each came from in the semantic model,
+ * or null for a dimension, whose values are text or dates as stored. It travels with the
+ * result so a renderer can format from the model rather than from a name.
+ */
+export type CompiledQuery = { sql: string; columns: string[]; datatypes: (string | null)[]; limit: number }
 
 export const MAX_ROWS = 200
 export const MAX_FILTERS = 4
@@ -154,18 +159,21 @@ export function compileQuery(model: SemanticModel, query: StructuredQuery): Comp
     const columns: string[] = []
     const group: string[] = []
 
+    const datatypes: (string | null)[] = []
     for (const name of query.dimensions) {
         if (query.bucket && query.bucketOn === name) {
             const dimension = dimensionNamed(dataset, name)
             const expression = bucketExpression(query.bucket, dimension.name)
             select.push(`${expression} AS ${dimension.name}_${query.bucket}`)
             columns.push(`${dimension.name}_${query.bucket}`)
+            datatypes.push(dimension.datatype)
             group.push(expression)
             continue
         }
         const dimension = dimensionNamed(dataset, name)
         select.push(dimension.name)
         columns.push(dimension.name)
+        datatypes.push(dimension.datatype)
         group.push(dimension.name)
     }
 
@@ -177,6 +185,7 @@ export function compileQuery(model: SemanticModel, query: StructuredQuery): Comp
         // decimals; counts and sums are integers and are left alone.
         select.push(`${expression.startsWith("avg(") ? `round(${expression}, 2)` : expression} AS ${metric.name}`)
         columns.push(metric.name)
+        datatypes.push(metric.datatype)
     }
 
     const where: string[] = []
@@ -199,7 +208,7 @@ export function compileQuery(model: SemanticModel, query: StructuredQuery): Comp
     if (group.length) sql += `\nGROUP BY ${group.join(", ")}`
     if (query.orderBy) sql += `\nORDER BY ${query.orderBy.metric} ${query.orderBy.direction.toUpperCase()}`
     sql += `\nLIMIT ${limit}`
-    return { sql, columns, limit }
+    return { sql, columns, datatypes, limit }
 }
 
 function bucketExpression(bucket: "day" | "week" | "month", column: string): string {

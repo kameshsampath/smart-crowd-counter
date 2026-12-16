@@ -25,3 +25,21 @@ describe("an answer cell", () => {
         expect(showCell("2026-01-09", "captured_at_day")).toBe("2026-01-09")
     })
 })
+
+describe("formatting driven by the declared type", () => {
+    it("shows decimals for a Float metric even when its name says nothing", () => {
+        // The Apache Ossie `datatype` is the authority, so a metric renamed mean_attendees
+        // with datatype Float still lines up with the rest of the column.
+        expect(showCell(34, "mean_attendees", "Float")).toBe("34.00")
+    })
+
+    it("leaves an Integer metric whole even if its name starts with average_", () => {
+        expect(showCell(34, "average_something_int", "Integer")).toBe("34")
+    })
+
+    it("falls back to the name prefix when no type is passed", () => {
+        expect(showCell(16.5, "average_attendees")).toBe("16.50")
+        expect(showCell(16.5, "average_attendees", null)).toBe("16.50")
+        expect(showCell(34, "photos")).toBe("34")
+    })
+})

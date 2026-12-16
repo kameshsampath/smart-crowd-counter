@@ -6,6 +6,7 @@
 ![Next.js](https://img.shields.io/badge/Next.js-16-00000?logo=next.js)
 ![React](https://img.shields.io/badge/React-19-61DAFB?logo=react)
 ![Apache Iceberg](https://img.shields.io/badge/Apache%20Iceberg%20%20v2-3F8AA0?logo=apache-iceberg)
+[![Apache Ossie](https://img.shields.io/badge/Apache%20Ossie-0.3.0.dev0-C71A36?logo=apache)](semantic/crowd.yaml)
 [![Docker](https://img.shields.io/badge/docker-compose-2496ED?logo=docker)](docker-compose.yml)
 
 Upload conference session photos and get estimates of attendee count, raised hands, and a caption for each photo. Everything runs on your own machine: a Google ADK agent calls a local vision model through LM Studio (the default) or Ollama, and photos are stored in RustFS. A map shows where each photo was taken, from EXIF GPS.
@@ -279,6 +280,7 @@ The web app talks to storage through `@aws-sdk/client-s3` and the agent through 
 - [Analysis history](docs/analysis-history.md) - turning the second tier on, generating a corpus to feed it, and what each row carries
 - [Ask the history](docs/ask-the-history.md) - a question, one reviewed `SELECT`, and no model-written SQL
 - [The semantic model](docs/semantic-model.md) - the closed set of metric and dimension names, the limits on a question, and extending it
+- [Apache Ossie in this app](docs/ossie.md) - what the spec gives us, the exact document we ship, and worked conversions from question to SQL
 - [Costs and limits](docs/costs-and-limits.md) - what the estimates are not, and what a shared demo means for your data
 
 ## References

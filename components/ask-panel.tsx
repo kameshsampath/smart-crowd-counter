@@ -23,6 +23,7 @@ type Answer = {
     reason?: string
     sql?: string
     columns?: string[]
+    datatypes?: (string | null)[]
     rows?: unknown[][]
     truncated?: boolean
 }
@@ -172,7 +173,7 @@ export function AskPanel() {
                                         </thead>
                                         <tbody>
                                             {(answer.rows ?? []).map((row, index) => (
-                                                <tr key={index}>{row.map((cell, position) => <td key={position}>{showCell(cell, answer.columns?.[position] ?? "")}</td>)}</tr>
+                                                <tr key={index}>{row.map((cell, position) => <td key={position}>{showCell(cell, answer.columns?.[position] ?? "", answer.datatypes?.[position])}</td>)}</tr>
                                             ))}
                                         </tbody>
                                     </table>
