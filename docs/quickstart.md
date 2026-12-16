@@ -1,20 +1,19 @@
 # Quickstart
 
-From clone to your first question on the history, in order.
+This walks you from a fresh clone to asking a question about your own analysis history. It takes about ten minutes, most of it waiting for a model to download.
 
-**Tier 1** starts the whole app from `docker compose up` — upload, analysis, dashboard, map.
-**Tier 2** adds the Apache Iceberg table and needs a checkout, because its writer is Python.
+There are two halves. The first gets the app running and analysing photos. The second turns on the Apache Iceberg table that keeps every model run, which is what lets you ask questions across all your photos instead of one at a time. You can stop after the first half and have a working app; the second half only adds to it.
 
-Each step ends with a **Done when** check. Do not start the next step until it passes.
+Run the steps in order. Each one ends with a line telling you what you should see before moving on.
 
 > [!NOTE]
-> POSIX shells. On Windows, run `.\scripts\dev.ps1` wherever this says `./scripts/dev.sh`.
+> These commands are for macOS, Linux and WSL2. On Windows PowerShell, use `.\scripts\dev.ps1` where you see `./scripts/dev.sh`.
 
 ---
 
-## Tier 1 — the demo
+## Part one: get the app running
 
-### Step A. Clone and configure
+### Step A. Clone it and make a config file
 
 ```sh
 git clone https://github.com/kameshsampath/smart-crowd-counter.git
@@ -22,28 +21,36 @@ cd smart-crowd-counter
 cp .env.example .env
 ```
 
-Defaults come from `.env.example`. Edit `.env` only to override.
+That `.env` is where your settings live. The defaults in it are already correct for the next step, so you only need to edit it if you change something later.
 
-**Done when** `ls .env` prints the file.
-
-### Step B. Serve the vision model
+**You should now see** the file exists and has content in it:
 
 ```sh
-lms get qwen/qwen2.5-vl-7b   # download, ~5.5 GB
-lms load qwen/qwen2.5-vl-7b  # load into the server
-lms server start             # OpenAI-compatible API on :1234
+cat .env
 ```
 
-Download and load are two commands. `lms get` alone leaves you with a model the app cannot call.
+### Step B. Get a vision model running
+
+The app asks a vision model to look at each photo. That model runs on your machine, not in a cloud, so you need to download it once and keep it serving.
+
+```sh
+lms get qwen/qwen2.5-vl-7b   # download it, about 5.5 GB
+lms load qwen/qwen2.5-vl-7b  # load it so the server can answer
+lms server start             # serve it on port 1234
+```
+
+Downloading and loading are separate steps. `lms get` on its own leaves you with a model nothing is serving, which is the most common way to get stuck here.
 
 > [!TIP]
-> Using Ollama instead: `ollama pull qwen2.5vl:7b`, then set `LLM_PROVIDER=ollama` and `AGENT_MODEL=qwen2.5vl:7b` in `.env`. Ollama loads the model on first use, so there is no `lms load` equivalent.
+> Prefer Ollama? Run `ollama pull qwen2.5vl:7b`, then set `LLM_PROVIDER=ollama` and `AGENT_MODEL=qwen2.5vl:7b` in `.env`. Ollama loads the model the first time it is asked, so it needs no `lms load`.
 
-**Done when** all four lines print `ok`:
+**You should now see** four `ok` lines and `env-check: ready`:
 
 ```sh
 mise run env-check
 ```
+
+If a line says FAIL, it also tells you the command that fixes it.
 
 ### Step C. Start the app
 
@@ -52,73 +59,91 @@ chmod +x scripts/dev.sh
 ./scripts/dev.sh
 ```
 
-RustFS, the bucket bootstrap, the agent and the web app. Leave it running; Ctrl+C stops it.
+This brings up the object store, the agent and the web app together. Leave it running in that terminal; Ctrl+C stops it later.
 
-**Done when** you upload [`data/session-01.jpg`](../data/session-01.jpg) at <http://localhost:3000> and see a count near 7 attendees with 1 raised hand, and a map pin in Bengaluru.
+**You should now see** the app running at <http://localhost:3000>. Open it and upload `data/session-01.jpg`. After a minute or so you should get a count in the region of 7 people with 1 raised hand, and a map pin over Bengaluru.
 
-### Step D. Try the samples
+The first analysis is slow because the model is reading the image for the first time. Repeat visits are instant, because results are cached.
 
-Upload `data/session-01.jpg` through `data/session-04.jpg`, four at a time — the upload limit. Four photos, four map pins.
+### Step D. Add a few more photos
 
-**Done when** the dashboard shows four cards and the map has four pins.
+The demo folder has eight sample photos, drawn in code rather than photographed, so there are no privacy or licensing questions while you try things out.
 
-That is tier 1 complete. Everything below upgrades the same app; tier 1 keeps working throughout.
+Upload `data/session-01.jpg` through `data/session-04.jpg`. The uploader takes four at a time, which is why it is four.
+
+**You should now see** four cards on the dashboard, and four pins on the map.
+
+That is the whole app working. You can stop here and use it. The rest of this page is about keeping a history of every model run, which is optional and only works when you run the app from this checkout rather than from Docker alone.
 
 ---
 
-## Tier 2 — durable history
+## Part two: keep a queryable history
 
-Stop the compose stack before going further:
+First, stop the app from part one, because the next half runs differently:
 
 ```sh
 docker compose down
 ```
 
 > [!IMPORTANT]
-> Tier 2 cannot run in the containers. The writer is DuckDB through `uv`, and the web image ships no Python, so both services run from the checkout, in two shells. `ICEBERG_ENABLED` in a compose run writes nothing and reports nothing.
+> The history writer uses DuckDB through `uv`, and the web app's Docker image has no Python in it. So this half runs both services from your checkout instead of from containers. Setting `ICEBERG_ENABLED` while running under compose writes nothing at all, silently.
 
-### Step A. Create the table
+### Step A. Create the history table
 
 ```sh
-mise run storage-up          # RustFS alone
-mise run storage-provision   # buckets and the scoped user
-mise run iceberg-enable      # enables the warehouse bucket for the catalog
-mise run iceberg-init        # creates crowd.analyses, format v2
+mise run storage-up          # object store on its own
+mise run storage-provision   # create the buckets and a scoped user
+mise run iceberg-enable      # let the catalog see the warehouse bucket
+mise run iceberg-init        # create the crowd.analyses table
 ```
 
-**Done when** this prints `"format_version": 2`:
+**You should now see** `"format_version": 2` in the output:
 
 ```sh
 mise run iceberg-state
 ```
 
-### Step B. Run both services
+If the version is something else, the table was not created against this catalog.
 
-Set `ICEBERG_ENABLED=true` in `.env`, then open two shells:
+### Step B. Run both services from the checkout
+
+Add this line to `.env`:
 
 ```sh
-mise run agent-dev           # shell one
-mise run web-dev             # shell two
+ICEBERG_ENABLED=true
 ```
 
-**Done when** <http://localhost:3000> loads and `curl -s localhost:8000/health` answers. The table itself is step A's check, and step D proves the writer.
-
-> [!TIP]
-> `ICEBERG_ENABLED` is read when the web app starts, not per request, so set it before `mise run web-dev`. If step D shows no new rows, check this first: nothing in the app fails when the flag is off, so a stale `web-dev` looks exactly like a working one.
-
-### Step C. Give the table something to say
+Then open two terminals, both in this folder:
 
 ```sh
-COUNT=100 mise run corpus    # synthetic photos plus manifest.json
+mise run agent-dev           # terminal one
+mise run web-dev             # terminal two
+```
+
+**You should now see** the app at <http://localhost:3000> and a healthy agent:
+
+```sh
+curl -s localhost:8000/health
+```
+
+> [!TIP]
+> `ICEBERG_ENABLED` is read once, when the web app starts. If you change it later, restart `mise run web-dev`. Nothing fails if it is off, which is why it is easy to misdiagnose later.
+
+### Step C. Generate photos worth grouping
+
+A hundred photos is enough for the table to show per-day and per-city groupings. Twenty is not: it is barely a page, and the report comes out flat.
+
+```sh
+COUNT=100 mise run corpus    # draw 100 synthetic photos with a manifest
 mise run corpus-upload       # upload them through the app's own upload route
 ```
 
-Uploading through the app is the point: `captured_at` and `city` come from EXIF and the geocoder at upload, so a file copied into the bucket leaves both null.
+Uploading them through the app matters. The date and the city on each row come from the photo itself, read at upload time. Copying files straight into the bucket skips that, and every row ends up with no date and no city.
 
 > [!WARNING]
-> Every photo costs one model call, and analysis happens on a page load. A hundred photos is a hundred calls: an hour on a slow CPU, minutes on a GPU. `COUNT=24 mise run corpus` gives a quicker demo with the same shape. For what these numbers are worth on a laptop, and how to move to a bigger model, see [Costs and limits](costs-and-limits.md).
+> Each photo costs one model call, and analysis only happens when a page is loaded. A hundred photos is a hundred model calls: minutes on a GPU, and close to an hour on a slow laptop CPU. If you only want to see the table work, use `COUNT=24 mise run corpus` instead. [Costs and limits](costs-and-limits.md) explains what these numbers are worth.
 
-**Done when** the spread covers more than one day and more than one city:
+**You should now see** a report of what was uploaded, with more than one day and more than one city:
 
 ```json
 { "uploaded": 95, "distinct_days": 4, "distinct_cities": 8 }
@@ -126,29 +151,50 @@ Uploading through the app is the point: `captured_at` and `city` come from EXIF 
 
 ### Step D. Fill the table, then read it
 
-Nothing is analysed at upload. Analysis happens on a page load, twelve photos at a time.
+Nothing is analysed during the upload, so the table is still empty. Analysis happens when the dashboard loads a page of photos.
 
-**Done when** this returns rows with per-day totals. No rows means no page was loaded yet.
+Open the dashboard and page through a few pages, twelve photos at a time. Then:
 
 ```sh
 mise run iceberg-report
 ```
 
-Pages hold twelve photos, so three pages is thirty-six rows: enough for the report to show real per-day totals.
+**You should now see** per-day totals, plus a list of any rows that had no date and so fell outside those totals. If you see no rows at all, no page was loaded yet.
 
 ### Step E. Ask a question
 
-The dashboard now has an **Ask the history** panel. Try *how many photos per city*.
+The dashboard has an **Ask the history** button that opens a panel. It offers a handful of starting questions; pick one, or type your own.
 
-**Done when** an answer appears with the SQL underneath it, and that SQL ends in `LIMIT`.
+These all work against the current semantic model:
+
+- How many photos per city?
+- Average attendees per day of capture
+- Which city had the busiest single photo?
+- Which prompt version has the worst hands-up rate?
+- Average latency by model
+- How many photos in total?
+- Total attendees by city
+- Average attendees by prompt version
+
+The questions are not free-form: the model picks a metric and a dimension from a fixed list in [`semantic/crowd.yaml`](../semantic/crowd.yaml). If you ask something outside that list, it tells you what is missing rather than guessing.
+
+**You should now see** a table of results with the SQL that produced it underneath, ending in `LIMIT`. If you get a refusal, try one of the questions above to confirm the model is reachable.
 
 ---
+
+## Clean up
+
+To stop everything and delete the photos, the volume and the network, so the next run starts clean:
+
+```sh
+mise run teardown
+```
 
 ## Where next
 
 | Page | What it covers |
 |---|---|
-| [Analysis history](analysis-history.md) | Each row, batching, and the null partition |
+| [Analysis history](analysis-history.md) | What each row holds, batching, and the null partition |
 | [Ask the history](ask-the-history.md) | How a question becomes one reviewed `SELECT` |
 | [Why Apache Iceberg](why-apache-iceberg.md) | What the table format buys, and when JSON is enough |
 | [Costs and limits](costs-and-limits.md) | What the estimates are not |
