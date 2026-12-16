@@ -21,41 +21,33 @@
 
 .session-pin {
     border-radius: 50%;
-    /* The theme's own teal: dark ink on the light canvas, bright mint on the dark one, so
-       the pin does not sink into the background in either. The old value was hardcoded,
-       which is why the dark theme drew a dark mark on a dark map. */
+    /* A plain dot: the pin marks a place, and the count of photos there is in the popup
+       and the tooltip. A digit on the dot was always "1" once places were grouped, which
+       read as something to decode rather than as information. */
     background: var(--teal);
-    color: var(--surface);
-    /* The ring separates the pin from busy map tiles, so it takes --ink rather than
-       --surface: on the dark theme those tiles are already dark, and a surface-coloured
-       ring measures 1.17:1 against the canvas, which is no ring at all. */
+    /* --ink rather than --surface for the ring: on the dark theme a surface-coloured ring
+       measures 1.17:1 against the canvas, which is no ring at all. */
     border: 2px solid var(--ink);
-    text-align: center;
-    line-height: 24px;
-    font-weight: bold;
+    box-shadow: 0 1px 3px rgb(0 0 0 / 0.35);
 }
 
-/* The selected place gets a pointer beneath it, like a map callout, and keeps its colour
-   and count: a colour change read as an alarm, and an outline moved the marker's edge so
-   the pin looked like a different object rather than the same one highlighted.
-
-   The triangle is drawn inside the icon's own 28px box, absolutely positioned against
-   the marker wrapper, so no pin changes size when it becomes active. */
-.session-pin.active::after {
-    content: "";
-    position: absolute;
-    left: 50%;
-    top: 100%;
-    width: 0;
-    height: 0;
-    margin-left: -7px;
-    border-left: 7px solid transparent;
-    border-right: 7px solid transparent;
-    /* The same teal as the pin it hangs from, and the same --ink outline the pin has, so
-       the pointer keeps its edge over map tiles in either theme. */
-    border-top: 9px solid var(--teal);
-    filter: drop-shadow(0 1px 0 var(--ink));
+/* Selection is a halo, drawn with box-shadow so the dot keeps its size and never shifts
+   its neighbours. The dot keeps its colour: a colour change read as an alarm.
+   One ring, in --teal, because that is the part that carries contrast against the canvas
+   (5.65 light, 9.49 dark). A --tint ring inside it measured 1.1 and 1.44, so it drew
+   nothing and only made the halo two steps wide. */
+.session-pin.active {
+    box-shadow:
+        0 0 0 4px var(--teal),
+        0 1px 3px rgb(0 0 0 / 0.35);
 }
+
+.pin-photos {
+    margin: 6px 0 0;
+    padding-left: 18px;
+}
+
+.pin-photos li + li { margin-top: 2px; }
 
 .location-option {
     display: block;

@@ -32,11 +32,14 @@ export default function SessionMap({ photos, selectedPath, onSelect }: { photos:
             <TileLayer url="/api/tiles?z={z}&x={x}&y={y}" maxZoom={19} attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors' eventHandlers={{ tileerror: () => setTileError(true) }} />
             {pins.map(pin => <Marker key={`${pin.latitude},${pin.longitude}`} position={[pin.latitude, pin.longitude]}
                 title={`${pin.photos.length} photo${pin.photos.length === 1 ? "" : "s"} here`}
-                icon={divIcon({ className: `session-pin ${holdsSelected(pin.photos) ? "active" : ""}`, html: String(pin.photos.length), iconSize: [28, 28] })}
+                icon={divIcon({ className: `session-pin ${holdsSelected(pin.photos) ? "active" : ""}`, html: "", iconSize: [22, 22] })}
                 eventHandlers={{ click: () => onSelect(pin.photos[0].path) }}>
+                {/* The count lives here and in the tooltip rather than on the dot: with one
+                    photo per place it was always "1", which reads as a code to decode. */}
                 <Popup>
                     <strong>{pin.photos.length} photo{pin.photos.length === 1 ? "" : "s"} at this location</strong>
-                    {pin.photos.map(photo => <button className="location-option" key={photo.path} onClick={() => onSelect(photo.path)} aria-pressed={selectedPath === photo.path}>{photo.path}</button>)}
+                    {pin.photos.length > 1 && <ol className="pin-photos">{pin.photos.map(photo => <li key={photo.path}><button className="location-option" onClick={() => onSelect(photo.path)} aria-pressed={selectedPath === photo.path}>{photo.path}</button></li>)}</ol>}
+                    {pin.photos.length === 1 && <button className="location-option" onClick={() => onSelect(pin.photos[0].path)} aria-pressed={selectedPath === pin.photos[0].path}>{pin.photos[0].path}</button>}
                 </Popup>
             </Marker>)}
         </MapContainer>
