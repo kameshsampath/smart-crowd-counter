@@ -1,10 +1,15 @@
 "use client"
 
-import { useState } from "react"
-import { ClipboardCopy, LoaderCircle, MessageSquare, Sparkles } from "lucide-react"
+import { useEffect, useRef, useState } from "react"
+import { ClipboardCopy, LoaderCircle, MessageSquare, Sparkles, X } from "lucide-react"
+import { SUGGESTIONS } from "@/lib/suggestions"
 
 /**
  * Ask a question about the analysis history.
+ *
+ * It opens as a drawer rather than sitting inline under the map: answers can be tall (a
+ * day series, a city breakdown) and pushing the dashboard down the page to show one made
+ * the page jump on every question.
  *
  * The panel shows the SQL beside the rows on purpose: an answer a person cannot audit is
  * a claim, and this data is full of estimates. When the model cannot map the question onto
@@ -21,20 +26,31 @@ type Answer = {
     truncated?: boolean
 }
 
-const SUGGESTIONS = [
-    "How many photos per city?",
-    "Average attendees per day of capture",
-    "Which prompt version has the worst hands-up rate?",
-    "Average latency by model",
-]
-
 const show = (value: unknown) => value === null || value === undefined ? "—" : String(value)
 
 export function AskPanel() {
+    const [open, setOpen] = useState(false)
     const [question, setQuestion] = useState("")
     const [answer, setAnswer] = useState<Answer | null>(null)
     const [asking, setAsking] = useState(false)
     const [copied, setCopied] = useState(false)
+    const drawer = useRef<HTMLDialogElement>(null)
+
+    useEffect(() => {
+        const element = drawer.current
+        if (!element) return
+        if (open && !element.open) element.showModal()
+        if (!open && element.open) element.close()
+    }, [open])
+
+    useEffect(() => {
+        const element = drawer.current
+        if (!element) return
+        // Esc closes a modal dialog without telling React, so the state follows it.
+        const sync = () => setOpen(element.open)
+        element.addEventListener("close", sync)
+        return () => element.removeEventListener("close", sync)
+    }, [])
 
     async function ask(text: string) {
         const trimmed = text.trim()
@@ -67,82 +83,96 @@ export function AskPanel() {
     }
 
     return (
-        <section className="ask-panel" aria-label="Ask about the analysis history">
-            <div className="section-heading">
-                <h2>Ask the history <span>estimates</span></h2>
-                <MessageSquare size={18} />
-            </div>
-            <form
-                className="ask-form"
-                onSubmit={event => {
-                    event.preventDefault()
-                    void ask(question)
-                }}
-            >
-                <input
-                    value={question}
-                    onChange={event => setQuestion(event.target.value)}
-                    placeholder="Which city has the busiest sessions?"
-                    aria-label="Question about the analysis history"
-                    maxLength={500}
-                    disabled={asking}
-                />
-                <button className="primary-button" type="submit" disabled={asking || question.trim().length < 3}>
-                    {asking ? <LoaderCircle size={17} className="spin" /> : <Sparkles size={17} />} Ask
-                </button>
-            </form>
-            <div className="ask-suggestions">
-                {SUGGESTIONS.map(suggestion => (
-                    <button
-                        key={suggestion}
-                        className="ask-chip"
-                        type="button"
-                        disabled={asking}
-                        onClick={() => {
-                            setQuestion(suggestion)
-                            void ask(suggestion)
+        <>
+            <button className="ask-open" type="button" onClick={() => setOpen(true)}>
+                <MessageSquare size={17} />
+                Ask the history
+            </button>
+            <dialog ref={drawer} className="ask-drawer" aria-label="Ask about the analysis history">
+                <div className="ask-drawer-head">
+                    <h2>Ask the history <span>estimates</span></h2>
+                    <button className="icon-button" type="button" aria-label="Close" title="Close" onClick={() => setOpen(false)}>
+                        <X size={18} />
+                    </button>
+                </div>
+                <div className="ask-drawer-body">
+                    <form
+                        className="ask-form"
+                        onSubmit={event => {
+                            event.preventDefault()
+                            void ask(question)
                         }}
                     >
-                        {suggestion}
-                    </button>
-                ))}
-            </div>
+                        <input
+                            value={question}
+                            onChange={event => setQuestion(event.target.value)}
+                            placeholder="Which city has the busiest sessions?"
+                            aria-label="Question about the analysis history"
+                            maxLength={500}
+                            disabled={asking}
+                        />
+                        <button className="primary-button" type="submit" disabled={asking || question.trim().length < 3}>
+                            {asking ? <LoaderCircle size={17} className="spin" /> : <Sparkles size={17} />} Ask
+                        </button>
+                    </form>
 
-            {answer && (
-                <div className="ask-answer" role="status" aria-live="polite">
-                    {answer.ok ? (
-                        <>
-                            <table>
-                                <thead>
-                                    <tr>{(answer.columns ?? []).map(column => <th key={column}>{column}</th>)}</tr>
-                                </thead>
-                                <tbody>
-                                    {(answer.rows ?? []).map((row, index) => (
-                                        <tr key={index}>{row.map((cell, position) => <td key={position}>{show(cell)}</td>)}</tr>
-                                    ))}
-                                </tbody>
-                            </table>
-                            {!(answer.rows ?? []).length && <p className="ask-empty">No rows match that question.</p>}
-                            {answer.truncated && <p className="ask-note">Showing the first rows only; the query is row-limited.</p>}
-                        </>
+                    <div className="ask-suggestions">
+                        {SUGGESTIONS.map(suggestion => (
+                            <button
+                                key={suggestion}
+                                className="ask-chip"
+                                type="button"
+                                disabled={asking}
+                                onClick={() => {
+                                    setQuestion(suggestion)
+                                    void ask(suggestion)
+                                }}
+                            >
+                                {suggestion}
+                            </button>
+                        ))}
+                    </div>
+
+                    {answer ? (
+                        <div className="ask-answer" role="status" aria-live="polite">
+                            <p className="ask-asked">{answer.question}</p>
+                            {answer.ok ? (
+                                <>
+                                    <table>
+                                        <thead>
+                                            <tr>{(answer.columns ?? []).map(column => <th key={column}>{column}</th>)}</tr>
+                                        </thead>
+                                        <tbody>
+                                            {(answer.rows ?? []).map((row, index) => (
+                                                <tr key={index}>{row.map((cell, position) => <td key={position}>{show(cell)}</td>)}</tr>
+                                            ))}
+                                        </tbody>
+                                    </table>
+                                    {!(answer.rows ?? []).length && <p className="ask-empty">No rows match that question.</p>}
+                                    {answer.truncated && <p className="ask-note">Showing the first rows only; the query is row-limited.</p>}
+                                </>
+                            ) : (
+                                <p className="ask-refusal">{answer.reason}</p>
+                            )}
+                            {answer.sql && (
+                                <details className="ask-sql" open={!answer.ok}>
+                                    <summary>
+                                        <span>SQL this answer came from</span>
+                                        <button className="icon-button" type="button" aria-label="Copy the SQL" title="Copy the SQL" onClick={() => void copy()}>
+                                            <ClipboardCopy size={16} />
+                                        </button>
+                                        {copied && <span className="ask-copied">Copied</span>}
+                                    </summary>
+                                    <pre>{answer.sql}</pre>
+                                </details>
+                            )}
+                        </div>
                     ) : (
-                        <p className="ask-refusal">{answer.reason}</p>
+                        <p className="ask-note">Pick one of the questions above, or type your own. Suggestions come from the semantic model, so they are the questions this data can answer.</p>
                     )}
-                    {answer.sql && (
-                        <details className="ask-sql" open={!answer.ok}>
-                            <summary>
-                                <span>SQL this answer came from</span>
-                                <button className="icon-button" type="button" aria-label="Copy the SQL" title="Copy the SQL" onClick={() => void copy()}>
-                                    <ClipboardCopy size={16} />
-                                </button>
-                                {copied && <span className="ask-copied">Copied</span>}
-                            </summary>
-                            <pre>{answer.sql}</pre>
-                        </details>
-                    )}
-                    <p className="ask-note">Estimates, not attendance records. The model picks metric and dimension names from a fixed list; it never writes SQL.</p>
                 </div>
-            )}
-        </section>
+                <p className="ask-note ask-drawer-foot">Estimates, not attendance records. The model picks metric and dimension names from a fixed list; it never writes SQL.</p>
+            </dialog>
+        </>
     )
 }
