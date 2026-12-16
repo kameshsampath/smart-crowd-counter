@@ -8,7 +8,7 @@ This page explains what a table format adds, what it costs, and when you should 
 
 ## Before Apache Iceberg
 
-The app wrote one JSON object per photo into a results bucket, and stamped the counts onto the photo's own metadata. That is the baseline this page compares against. The last release without any Apache Iceberg code path is commit `85a9131`, published as the `0.1.0` images.
+The app wrote one JSON object per photo into a results bucket, and stamped the counts onto the photo's own metadata. That is the baseline this page compares against. The last release without any Apache Iceberg code path is tagged `v0.1.0` (commit `85a9131`), published as the `0.1.0` images. Check that tag out when you want to see the app doing the same job with plain JSON.
 
 ## Which problem do you have?
 
