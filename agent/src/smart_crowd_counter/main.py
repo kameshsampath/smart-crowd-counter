@@ -7,15 +7,23 @@ structured crowd estimates.
 
 The runtime is selected by `LLM_PROVIDER`: `lmstudio` (LM Studio's
 OpenAI-compatible server, the default) or `ollama`.
+
+The instructions are not code: they live in `agent/prompts/crowd-v1.md`,
+and their version is the first 12 hex characters of that file's sha256.
+The version travels with every answer, so a result can be traced to the
+instructions that produced it, and the app can tell a stale cache from a
+current one.
 """
 
 import base64
 import contextlib
+import hashlib
 import io
 import json
 import logging
 import os
 import re
+from pathlib import Path
 from urllib.parse import urlparse
 
 import boto3
@@ -48,14 +56,44 @@ os.environ.setdefault("OLLAMA_API_BASE", OLLAMA_BASE_URL)
 S3_PHOTOS_BUCKET = os.environ.get("S3_PHOTOS_BUCKET", "snaps")
 S3_RESULTS_BUCKET = os.environ.get("S3_RESULTS_BUCKET", "analysis")
 
-INSTRUCTION = """You analyze conference session photos.
-Estimate the total number of attendees visible, the number of people
-with a raised hand, and write a one-sentence caption for the photo.
-Respond with ONLY a bare JSON object, no markdown fences, with keys:
-total_attendees, raised_hands, percentage_with_hands_up, caption.
-Counts must be non-negative integers or null when they cannot be
-estimated. percentage_with_hands_up must be null unless both counts
-are known. caption must be a short string or null."""
+# The prompt is a file in the repository, not a string in this module: reviewable in a
+# diff, testable in CI, and present when no bucket is reachable. The image sets
+# PROMPT_FILE, because an installed package does not sit next to the source tree.
+PROMPT_FILE = Path(
+    os.environ.get("PROMPT_FILE")
+    or Path(__file__).resolve().parents[2] / "prompts" / "crowd-v1.md"
+)
+
+
+_prompt_cache: tuple[str, str] | None = None
+
+
+def load_prompt() -> tuple[str, str]:
+    """Return the prompt text and its version: the first 12 hex of the file's sha256.
+
+    The whole file is hashed, byte for byte, so an edit changes the version without
+    anyone remembering to bump it, and the shell sensor can compute the same value
+    with `shasum`. Read on every request: a 500 byte file costs nothing, and a prompt
+    edit then applies without a restart.
+    """
+    global _prompt_cache
+    try:
+        raw = PROMPT_FILE.read_bytes()
+    except OSError as exc:
+        raise RuntimeError(
+            f"cannot read the vision prompt at {PROMPT_FILE}: set PROMPT_FILE, "
+            "or ship agent/prompts/crowd-v1.md with the image"
+        ) from exc
+    version = hashlib.sha256(raw).hexdigest()[:12]
+    if _prompt_cache is None or _prompt_cache[1] != version:
+        _prompt_cache = (raw.decode("utf-8").strip(), version)
+        logger.info("vision prompt %s is version %s", PROMPT_FILE, version)
+    return _prompt_cache
+
+
+# Fail fast: a service with no prompt would answer with unparsable text.
+PROMPT_TEXT, PROMPT_VERSION = load_prompt()
+
 
 def resolve_model(provider: str, model: str) -> dict:
     """LiteLLM keyword arguments for the configured local runtime."""
@@ -78,14 +116,29 @@ def resolve_model(provider: str, model: str) -> dict:
     )
 
 
-root_agent = LlmAgent(
-    name="crowd_counter",
-    model=LiteLlm(**resolve_model(LLM_PROVIDER, AGENT_MODEL)),
-    instruction=INSTRUCTION,
-    output_key="analysis",
-)
+_runners: dict[str, InMemoryRunner] = {}
 
-runner = InMemoryRunner(agent=root_agent, app_name="smart-crowd-counter")
+
+def runner_for(version: str, instruction: str) -> InMemoryRunner:
+    """One runner per prompt version.
+
+    ADK binds the instruction when the agent is built, so a new prompt needs a new
+    agent. Keeping them in a dict means a prompt edit swaps the agent instead of
+    leaking one per request, and a result always names the version that produced it.
+    """
+    runner = _runners.get(version)
+    if runner is None:
+        agent = LlmAgent(
+            name=f"crowd_counter_{version}",
+            model=LiteLlm(**resolve_model(LLM_PROVIDER, AGENT_MODEL)),
+            instruction=instruction,
+            output_key="analysis",
+        )
+        runner = InMemoryRunner(agent=agent, app_name="smart-crowd-counter")
+        _runners[version] = runner
+    return runner
+
+
 app = FastAPI(title="Smart Crowd Counter Agent")
 
 
@@ -237,6 +290,9 @@ async def health():
         "model": AGENT_MODEL,
         "base_url": LMSTUDIO_BASE_URL if LLM_PROVIDER == "lmstudio" else OLLAMA_BASE_URL,
         "max_inference_dimension": MAX_INFERENCE_DIMENSION,
+        # The prompt in force right now. The app reads this to tell a current cache
+        # from a stale one, so a prompt edit reaches photos it has already seen.
+        "prompt_version": load_prompt()[1],
     }
 
 
@@ -258,6 +314,15 @@ async def analyze(request: AnalyzeRequest):
         return JSONResponse({"error": "empty image"}, status_code=400)
 
     image, mime_type = prepare_image_for_inference(raw_image, request.path)
+
+    try:
+        instruction, prompt_version = load_prompt()
+    except RuntimeError as exc:
+        # The file vanished under a running service: keep answering with the prompt
+        # that was loaded at startup rather than failing every photo.
+        logger.error("%s", exc)
+        instruction, prompt_version = PROMPT_TEXT, PROMPT_VERSION
+    runner = runner_for(prompt_version, instruction)
 
     content = types.Content(
         role="user",
@@ -294,7 +359,9 @@ async def analyze(request: AnalyzeRequest):
             {"error": "the model could not produce a valid analysis"},
             status_code=502,
         )
-    return analysis
+    # The version travels with the answer: the app keys the cache by it and stamps it
+    # onto the photo, which is what makes a stale result detectable.
+    return {**analysis, "prompt_version": prompt_version}
 
 
 def main() -> None:
