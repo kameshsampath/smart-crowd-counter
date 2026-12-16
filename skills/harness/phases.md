@@ -8,7 +8,7 @@ Entry and exit criteria per phase. Order is mandatory: a phase starts only after
 | A | RustFS replaces MinIO | Phase 0 committed | no MinIO AIStor/CLI/license references; container upload verified by a human |
 | B1 | Data at scale | user approves the frozen plan | `manifest.json` ground truth; `--count` corpus into a gitignored dir; edge cases present |
 | B2 | Prompt as an artifact | B1 committed | prompt in `agent/prompts/` with a content-hash version; cache key and stamp carry it; a prompt edit re-analyses on demand; a sensor fails when a required key is missing from the prompt |
-| B3 | Iceberg substrate | B2 committed; **spike green** | DuckDB appends batched rows, reads them back, rows survive a server restart; the JSON cache stays the fast path with a versioned key |
+| B3 | Apache Iceberg substrate | B2 committed; **spike green** | DuckDB appends batched rows, reads them back, rows survive a server restart; the JSON cache stays the fast path with a versioned key |
 | B4 | Evolution | B3 committed | one partition-spec and one schema change; rows written before each change still readable; `mise run iceberg-demo` prints files planned before and after |
 | B5 | Talk to data | B4 committed | semantic model in an Ossie-shaped YAML; chat resolves a question to a structured query, then SQL; SQL shown; read-only and row-limited |
 | C | SDK swap to the AWS SDKs | user decides (done before B) | `minio` SDK packages gone from npm, PyPI and both lockfiles; guard renamed `check-s3-only` and extended to the bare word |
@@ -31,7 +31,7 @@ Human-only verification for Phase A: `docker compose up`, an upload whose GPS me
 
 ## Phase B — prompt, scale, evolution, talk to data
 
-Frozen with the user on 2026-12-12, replacing a single phase that had read "Iceberg tables, retire the JSON cache". That version was written at Phase 0 as a storage-vendor feature, and the migration to RustFS removed its driver: at eight rows a table buys nothing the JSON cache does not already do, while putting a preview catalog in the dashboard's path. The goal now splits cleanly — Iceberg is the substrate that answers *scale* (query pruning, schema evolution, partition evolution), and the semantic model is the surface that lets a user *talk to the data*. The prompt joins them, because a result is not reproducible until the instructions that produced it have a version.
+Frozen with the user on 2026-12-12, replacing a single phase that had read "Iceberg tables, retire the JSON cache". That version was written at Phase 0 as a storage-vendor feature, and the migration to RustFS removed its driver: at eight rows a table buys nothing the JSON cache does not already do, while putting a preview catalog in the dashboard's path. The goal now splits cleanly — Apache Iceberg is the substrate that answers *scale* (query pruning, schema evolution, partition evolution), and the semantic model is the surface that lets a user *talk to the data*. The prompt joins them, because a result is not reproducible until the instructions that produced it have a version.
 
 Recorded decisions, so a later reader does not mistake them for drift:
 
@@ -59,7 +59,7 @@ The instruction today is a module constant in `agent/src/smart_crowd_counter/mai
 - "Under the hood" in the dashboard (`PROMPT_PATTERN` in `lib/crowd.ts`) narrates the pipeline and says analysed photos are never re-sent. That line becomes "not re-sent while the prompt version is unchanged", and the panel shows the version rather than restating prompt text it cannot keep in sync.
 - An optional `PROMPT_KEY` override, fetched once at startup, cached, falling back to the repo copy on any error, buys deploy-free edits. It is deliberately outside the exit criteria.
 
-### B3 — Iceberg substrate
+### B3 — Apache Iceberg substrate
 
 Entry gate is the spike, roughly an hour, before any design:
 
@@ -70,13 +70,13 @@ Entry gate is the spike, roughly an hour, before any design:
 5. `ALTER TABLE … SET PARTITIONED BY (day(captured_at))`, append, read across both specs.
 6. Add a column, read rows written before it.
 
-Checks 5 and 6 are the risky pair: the vendor implements `add-spec` and `set-default-spec` but neither of its client smoke scripts exercises a spec change. If 5 fails, stop and report rather than working around it; the fallback is rows in Parquet, with the catalog role handed to Nessie, Gravitino or Polaris, all three of which run as one container.
+Checks 5 and 6 are the risky pair: the vendor implements `add-spec` and `set-default-spec` but neither of its client smoke scripts exercises a spec change. If 5 fails, stop and report rather than working around it; the fallback is rows in Parquet, with the catalog role handed to Nessie, Gravitino or Apache Polaris, all three of which run as one container.
 
 Then: `analyses` table with `run_id`, `photo_path`, `captured_at` (`TIMESTAMP`, UTC), `analyzed_at`, `provider`, `model`, `max_dimension`, `prompt_version`, `attendees`, `hands`, `percentage`, `caption`, `latency_ms`. `run_id` exists because the model is not deterministic: a repeat of the same photo is a new row, not an overwrite, so the spread is visible. The writer sits behind one module with `ICEBERG_ENABLED=false` by default, so a clone with no table bucket behaves exactly as today.
 
 ### B4 — Evolution
 
-One partition-spec change and one schema change, both on a table that already holds rows, both proven by reading the old rows afterwards. `mise run iceberg-demo` prints files and manifests planned before and after, which is the honest metric; wall-clock claims at this size are not measurable and are not made. Also `docs/why-iceberg.md`, problem by problem, with the cases where Iceberg is the wrong tool.
+One partition-spec change and one schema change, both on a table that already holds rows, both proven by reading the old rows afterwards. `mise run iceberg-demo` prints files and manifests planned before and after, which is the honest metric; wall-clock claims at this size are not measurable and are not made. Also `docs/why-iceberg.md`, problem by problem, with the cases where Apache Iceberg is the wrong tool.
 
 ### B5 — Talk to data
 

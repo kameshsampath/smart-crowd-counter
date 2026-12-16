@@ -6,7 +6,7 @@ awscli = "latest"
 shellcheck = "latest"
 
 [env]
-# --- Storage: RustFS (Apache-2.0), S3 API on :9000 and Iceberg REST on :9000/iceberg
+# --- Storage: RustFS (Apache-2.0), S3 API on :9000 and Apache Iceberg REST on :9000/iceberg
 RUSTFS_IMAGE = "rustfs/rustfs:1.0.7"
 RUSTFS_ACCESS_KEY = "rustfsadmin"
 RUSTFS_SECRET_KEY = "rustfsadmin"

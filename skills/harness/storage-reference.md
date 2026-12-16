@@ -7,10 +7,10 @@ Facts that cost a search or a failed run to discover. Verify against your releas
 | Fact | Value |
 |---|---|
 | License | Apache-2.0, no license file, no key |
-| Image | `rustfs/rustfs:1.0.7` (GA line; `1.0.0-alpha.*` is what the Polaris quickstart pins) |
+| Image | `rustfs/rustfs:1.0.7` (GA line; `1.0.0-alpha.*` is what the Apache Polaris quickstart pins) |
 | S3 API | `:9000`, path-style addressing only |
 | Console | `:9001` (`RUSTFS_CONSOLE_ENABLE=true`) |
-| Iceberg REST catalog | `:9000/iceberg`, preview feature, warehouse is a bucket name |
+| Apache Iceberg REST catalog | `:9000/iceberg`, preview feature, warehouse is a bucket name |
 | Container user | uid/gid `10001`; bind mounts and named volumes must be writable by it |
 | Default credentials | `rustfsadmin` / `rustfsadmin`, logged as a warning; always override |
 | Data path | `RUSTFS_VOLUMES=/data`; older MinIO env names `VOLUMES`/`ADDRESS` still work |
@@ -42,7 +42,7 @@ SigV4-signed requests under `/rustfs/admin/v3`. The documented paths, all idempo
 
 Sign with `curl --aws-sigv4 "aws:amz:us-east-1:s3" --user KEY:SECRET` and pass the body hash in `x-amz-content-sha256`. Wrapped as `mise run storage-iam`.
 
-## Iceberg (Phase B1–B4)
+## Apache Iceberg (phases B1–B5)
 
 - Enable a bucket: signed `PUT :9000/iceberg/v1/buckets/<bucket>`, answer `enabled: true`; read state with `GET` on the same path. There is no global flag: enablement is a per-bucket admin call (`admin:SetTableBucket`), and no `RUSTFS_ICEBERG_*` env var exists. Knobs are `RUSTFS_TABLE_CATALOG_*`.
 - **Always pass `warehouse`.** `GET /iceberg/v1/config` without it answers `warehouse: default`, and every later call fails `400 bucket default is not table-enabled`. The client appends `/v1` itself, so the catalog URI is `:9000/iceberg`.
