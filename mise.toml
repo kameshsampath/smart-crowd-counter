@@ -69,6 +69,10 @@ depends = ["check-s3-only", "check-doc-size", "check-prompt-keys", "shellcheck",
 description = "Generate a synthetic photo corpus with manifest.json into .corpus/ (COUNT=24 SEED=20260109, OUT to change directory)"
 run = 'node scripts/generate-sample-photos.mjs --count "${COUNT:-24}" --seed "${SEED:-20260109}" --out "${OUT:-.corpus}"'
 
+[tasks.corpus-upload]
+description = "Upload a generated corpus through the app itself (COUNT=20 APP_URL, DIR to change corpus); EDGE=1 to include the five hard cases"
+run = 'node scripts/upload-corpus.mjs --count "${COUNT:-20}" ${DIR:+--dir "$DIR"} ${APP_URL:+--url "$APP_URL"} ${EDGE:+--include-edge-cases}'
+
 [tasks.check-doc-size]
 description = "Every tracked markdown file is classified and inside its line budget (SKILL.md 150, skills 300, AGENTS.md 120, README 340, docs 320)"
 run = 'bash scripts/harness/check-doc-size.sh'
