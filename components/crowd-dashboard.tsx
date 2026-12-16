@@ -7,7 +7,7 @@ import { ArrowUpRight, Camera, Check, ChevronDown, ChevronLeft, ChevronRight, Co
 import { useTheme } from "./theme-provider"
 import { exceedsMaxDimension, imageExtension, MAX_DIMENSION, MAX_FILES, MAX_IMAGE_BYTES, PAGE_SIZE, Photo, sumKnown } from "@/lib/crowd"
 import { PROMPT_PATTERN } from "@/lib/crowd"
-import { AskPanel } from "./ask-panel"
+import { AskButton, AskPanel, AskProvider } from "./ask-panel"
 
 type FileInput = FileList | File[]
 type ImageResult = {
@@ -217,7 +217,9 @@ export function CrowdDashboard() {
     }
 
     return <div className="app-shell">
-        <header className="topbar"><a className="brand" href="/"><img src="/icon.svg" alt="" width="36" height="36" /><span>Smart Crowd Counter<small>CONFERENCE PHOTO LAB</small></span></a><div className="header-actions"><span className="powered">Google ADK + local vision</span><AskPanel /><button className="icon-button" aria-label={resolvedTheme === "dark" ? "Use light theme" : "Use dark theme"} onClick={() => setTheme(resolvedTheme === "dark" ? "light" : "dark")}>{resolvedTheme === "dark" ? <Sun size={20} /> : <Moon size={20} />}</button></div></header>
+        <AskProvider>
+        <header className="topbar"><a className="brand" href="/"><img src="/icon.svg" alt="" width="36" height="36" /><span>Smart Crowd Counter<small>CONFERENCE PHOTO LAB</small></span></a><div className="header-actions"><AskButton /><button className="icon-button" aria-label={resolvedTheme === "dark" ? "Use light theme" : "Use dark theme"} onClick={() => setTheme(resolvedTheme === "dark" ? "light" : "dark")}>{resolvedTheme === "dark" ? <Sun size={20} /> : <Moon size={20} />}</button></div></header>
+        <AskPanel />
         <main>
             <section className="intro"><div><p className="eyebrow">A ROOM FULL OF INSIGHT</p><h1>Every photo tells<br />a crowd story.</h1><p className="intro-copy">Attendees, raised hands, and the moments in between.</p></div><div className="intro-mark" aria-hidden="true"><Users size={72} strokeWidth={1} /><ArrowUpRight size={28} /></div></section>
             <input ref={fileInput} className="sr-only" type="file" multiple accept=".jpg,.jpeg,.png,.JPG,.JPEG,.PNG" aria-label="Select conference photos" onChange={event => { if (event.target.files) void upload(event.target.files) }} />
@@ -253,6 +255,7 @@ export function CrowdDashboard() {
             <details className="under-hood"><summary><span>Under the hood</span><ChevronDown size={18} /></summary><div className="code-columns"><section><div className="code-heading"><h3>Agent analysis pattern <code className="prompt-version">{images.data?.promptVersion ? `prompt v${images.data.promptVersion}` : "prompt version unavailable"}</code></h3><CopyButton text={images.data?.prompt || PROMPT_PATTERN} /></div><pre>{images.data?.prompt || PROMPT_PATTERN}</pre></section><section><div className="code-heading"><h3>Selected result</h3>{selected && <CopyButton text={JSON.stringify(selected, null, 2)} />}</div><pre>{selected ? JSON.stringify(selected, null, 2) : "No photo selected."}</pre></section></div></details>
             <footer><span>SMART CROWD COUNTER</span><span className="footer-stack">Google ADK + local vision</span><span>© 2026 Kamesh Sampath · Apache-2.0</span></footer>
         </main>
+        </AskProvider>
         <dialog ref={confirmation} className="confirm-dialog"><h2>Clear all session photos?</h2><p>This permanently removes every photo from the shared collection for all app users. This cannot be undone.</p><div><button className="secondary-button" autoFocus onClick={() => confirmation.current?.close()}>Cancel</button><button className="primary-button destructive" onClick={() => void reset()}><Trash2 size={17} /> Clear all photos</button></div></dialog>
     </div>
 }

@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useRef, useState } from "react"
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react"
 import { ClipboardCopy, LoaderCircle, MessageSquare, Sparkles, X } from "lucide-react"
 import { SUGGESTIONS } from "@/lib/suggestions"
 
@@ -28,8 +28,42 @@ type Answer = {
 
 const show = (value: unknown) => value === null || value === undefined ? "—" : String(value)
 
+type AskContext = { open: () => void; close: () => void; isOpen: boolean }
+
+const AskState = createContext<AskContext | null>(null)
+
+function useAsk(): AskContext {
+    const value = useContext(AskState)
+    if (!value) throw new Error("AskPanel parts must sit inside <AskProvider>")
+    return value
+}
+
+/**
+ * Holds the drawer's open state so the button can live in the header while the dialog
+ * renders beside it. A modal <dialog> paints in the top layer wherever it is mounted, but
+ * nesting it inside <header> puts the whole panel in the header's document structure,
+ * which reads badly for assistive tech.
+ */
+export function AskProvider({ children }: { children: ReactNode }) {
+    const [isOpen, setAskOpen] = useState(false)
+    return <AskState.Provider value={{ isOpen, open: () => setAskOpen(true), close: () => setAskOpen(false) }}>{children}</AskState.Provider>
+}
+
+/** The header trigger. */
+export function AskButton() {
+    const { open } = useAsk()
+    return (
+        <button className="ask-open" type="button" onClick={open}>
+            <MessageSquare size={17} />
+            Ask the history
+        </button>
+    )
+}
+
+/** The drawer. Mount it once, outside <header>. */
 export function AskPanel() {
-    const [open, setOpen] = useState(false)
+    const { isOpen: open, close } = useAsk()
+    const setOpen = (next: boolean) => (next ? undefined : close())
     const [question, setQuestion] = useState("")
     const [answer, setAnswer] = useState<Answer | null>(null)
     const [asking, setAsking] = useState(false)
@@ -83,11 +117,6 @@ export function AskPanel() {
     }
 
     return (
-        <>
-            <button className="ask-open" type="button" onClick={() => setOpen(true)}>
-                <MessageSquare size={17} />
-                Ask the history
-            </button>
             <dialog ref={drawer} className="ask-drawer" aria-label="Ask about the analysis history">
                 <div className="ask-drawer-head">
                     <h2>Ask the history <span>estimates</span></h2>
@@ -173,6 +202,5 @@ export function AskPanel() {
                 </div>
                 <p className="ask-note ask-drawer-foot">Estimates, not attendance records. The model picks metric and dimension names from a fixed list; it never writes SQL.</p>
             </dialog>
-        </>
     )
 }

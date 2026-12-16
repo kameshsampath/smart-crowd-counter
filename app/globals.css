@@ -167,11 +167,6 @@ a {
     align-items: center;
 }
 
-.powered {
-    font-size: 12px;
-    color: var(--muted);
-}
-
 .icon-button {
     border: 0;
     background: transparent;
@@ -862,7 +857,6 @@ footer {
 
 @media(max-width:600px) {
 
-    .powered,
     .intro-mark,
     .browse {
         display: none;
