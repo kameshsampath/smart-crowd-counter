@@ -134,6 +134,13 @@ docker compose ps rustfs
 description = "Stop the RustFS container, keeping its volume"
 run = 'docker compose down rustfs'
 
+[tasks.teardown]
+description = "Stop the stack and delete its volumes and networks, for a clean end-to-end run; deletes the photo library"
+run = """
+docker compose down --volumes --remove-orphans
+echo "compose: containers, networks and volumes removed"
+"""
+
 [tasks.storage-logs]
 description = "Follow RustFS logs"
 run = 'docker compose logs -f rustfs'
