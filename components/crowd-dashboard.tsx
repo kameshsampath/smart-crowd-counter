@@ -9,7 +9,7 @@ import { exceedsMaxDimension, imageExtension, MAX_DIMENSION, MAX_FILES, MAX_IMAG
 import { PROMPT_PATTERN } from "@/lib/crowd"
 
 type FileInput = FileList | File[]
-type ImageResult = { photos: Photo[]; prompt: string; analysisWarning?: string | null }
+type ImageResult = { photos: Photo[]; prompt: string; promptVersion?: string | null; analysisWarning?: string | null }
 const SessionMap = dynamic(() => import("./session-map"), { ssr: false, loading: () => <p role="status">Loading session map...</p> })
 const tips = ["Estimating visible attendees and raised hands.", "Generating a caption for each photo.", "AI estimates may miss people who are obscured.", "Each photo is analyzed independently."]
 const display = (value: number | null | undefined) => value == null ? "Unavailable" : value.toLocaleString()
@@ -202,7 +202,7 @@ export function CrowdDashboard() {
                 {(locationWarning || images.data?.analysisWarning) && <p className="error-banner" role="alert">{locationWarning || images.data?.analysisWarning}</p>}
                 {locationsLoading || analyzing ? <p role="status">Loading locations...</p> : <SessionMap photos={photos} selectedPath={selected?.path} onSelect={setSelectedPath} />}
             </section>
-            <details className="under-hood"><summary><span>Under the hood</span><ChevronDown size={18} /></summary><div className="code-columns"><section><div className="code-heading"><h3>Agent analysis pattern</h3><CopyButton text={images.data?.prompt || PROMPT_PATTERN} /></div><pre>{images.data?.prompt || PROMPT_PATTERN}</pre></section><section><div className="code-heading"><h3>Selected result</h3>{selected && <CopyButton text={JSON.stringify(selected, null, 2)} />}</div><pre>{selected ? JSON.stringify(selected, null, 2) : "No photo selected."}</pre></section></div></details>
+            <details className="under-hood"><summary><span>Under the hood</span><ChevronDown size={18} /></summary><div className="code-columns"><section><div className="code-heading"><h3>Agent analysis pattern <code className="prompt-version">{images.data?.promptVersion ? `prompt v${images.data.promptVersion}` : "prompt version unavailable"}</code></h3><CopyButton text={images.data?.prompt || PROMPT_PATTERN} /></div><pre>{images.data?.prompt || PROMPT_PATTERN}</pre></section><section><div className="code-heading"><h3>Selected result</h3>{selected && <CopyButton text={JSON.stringify(selected, null, 2)} />}</div><pre>{selected ? JSON.stringify(selected, null, 2) : "No photo selected."}</pre></section></div></details>
             <footer><span>SMART CROWD COUNTER</span><span>Google ADK / Local Vision</span><span>© 2026 Kamesh Sampath · Apache-2.0</span></footer>
         </main>
         <dialog ref={confirmation} className="confirm-dialog"><h2>Clear all session photos?</h2><p>This permanently removes every photo from the shared collection for all app users. This cannot be undone.</p><div><button className="secondary-button" autoFocus onClick={() => confirmation.current?.close()}>Cancel</button><button className="primary-button destructive" onClick={() => void reset()}><Trash2 size={17} /> Clear all photos</button></div></dialog>

@@ -11,7 +11,7 @@ import {
     PutObjectTaggingCommand,
     S3Client,
 } from "@aws-sdk/client-s3"
-import { normalizeAnalysis, percentageOf } from "./crowd"
+import { normalizeAnalysis, percentageOf, promptVersionOf } from "./crowd"
 import { coordinates } from "./gps"
 
 export const PHOTOS_BUCKET = process.env.S3_PHOTOS_BUCKET ?? "snaps"
@@ -162,21 +162,55 @@ export async function deletePhoto(path: string) {
     const s3 = storage()
     await s3.send(new DeleteObjectCommand({ Bucket: PHOTOS_BUCKET, Key: path }))
     try {
-        await s3.send(new DeleteObjectCommand({ Bucket: RESULTS_BUCKET, Key: resultKey(path) }))
-    } catch (_error) {
-        /* cached analysis is best-effort */
+        await deleteCachedResults(path)
+    } catch (error) {
+        // The photo is gone either way; a leftover cache entry costs a GET, not a bug.
+        console.error("[crowd] clearing cached analysis failed", error)
     }
 }
 
-export function resultKey(path: string) {
-    return `${path}.json`
+/**
+ * Cache keys carry the prompt version, so a caller cannot name every object a photo
+ * owns: list the bucket and delete what ends with the photo's own path. The bucket
+ * holds one small JSON per analysis, so one listing per deleted photo is cheap here
+ * and correct, where guessing a version would leak objects on every prompt edit.
+ */
+async function deleteCachedResults(path: string) {
+    const s3 = storage()
+    const flat = resultKey(path)
+    const stale: string[] = []
+    let token: string | undefined
+    do {
+        const page = await s3.send(new ListObjectsV2Command({ Bucket: RESULTS_BUCKET, ContinuationToken: token }))
+        for (const object of page.Contents ?? []) {
+            const key = object.Key
+            if (key && (key === flat || key.endsWith(`/${flat}`))) stale.push(key)
+        }
+        token = page.IsTruncated ? page.NextContinuationToken : undefined
+    } while (token)
+    for (const key of stale) {
+        await s3.send(new DeleteObjectCommand({ Bucket: RESULTS_BUCKET, Key: key }))
+    }
 }
 
-export async function getCachedResult(path: string): Promise<unknown | null> {
+/**
+ * Where one analysis lives. With a prompt version it is `<version>/<photo>.json`; with
+ * none it is the flat key older versions of this app wrote, which is still read so a
+ * clone that has not re-analysed anything keeps its cache.
+ */
+export function resultKey(path: string, version: string | null = null) {
+    return version ? `${version}/${path}.json` : `${path}.json`
+}
+
+export async function getCachedResult(path: string, version: string | null = null): Promise<unknown | null> {
     const s3 = storage()
     try {
         const head = await s3.send(new HeadObjectCommand({ Bucket: PHOTOS_BUCKET, Key: path }))
-        if (metaField(head.Metadata, "analyzed") === "true") {
+        const stamped = metaField(head.Metadata, "prompt_version")
+        // The stamp is the fast path: no GET, one HEAD. It only answers for the prompt
+        // in force, unless the agent cannot be asked at all, in which case serving what
+        // is stamped beats serving nothing.
+        if (metaField(head.Metadata, "analyzed") === "true" && (version === null || stamped === version)) {
             const rawAttendees = metaField(head.Metadata, "total_attendees")
             const rawHands = metaField(head.Metadata, "raised_hands")
             const rawCaption = metaField(head.Metadata, "caption")
@@ -191,13 +225,14 @@ export async function getCachedResult(path: string): Promise<unknown | null> {
                 raised_hands: hands,
                 percentage_with_hands_up: percentageOf(attendees, hands),
                 caption,
+                prompt_version: promptVersionOf(stamped),
             }
         }
     } catch (_error) {
         /* fall back to results bucket */
     }
     try {
-        const response = await s3.send(new GetObjectCommand({ Bucket: RESULTS_BUCKET, Key: resultKey(path) }))
+        const response = await s3.send(new GetObjectCommand({ Bucket: RESULTS_BUCKET, Key: resultKey(path, version) }))
         return JSON.parse((await bodyBytes(response.Body)).toString("utf8"))
     } catch (_error) {
         return null
@@ -207,11 +242,15 @@ export async function getCachedResult(path: string): Promise<unknown | null> {
 export async function putCachedResult(path: string, analysis: unknown) {
     const s3 = storage()
     await ensureBuckets()
+    // The version comes from the answer itself, not from a second lookup: the agent
+    // knows which prompt produced these numbers. An answer without one (an older
+    // agent image) keeps the flat key, so the two versions of the app share a cache.
+    const version = promptVersionOf((analysis as Record<string, unknown> | null)?.prompt_version)
     const bytes = Buffer.from(JSON.stringify(analysis), "utf8")
     await s3.send(
         new PutObjectCommand({
             Bucket: RESULTS_BUCKET,
-            Key: resultKey(path),
+            Key: resultKey(path, version),
             Body: bytes,
             ContentLength: bytes.length,
             ContentType: "application/json",
@@ -242,6 +281,9 @@ export async function putCachedResult(path: string, analysis: unknown) {
                     latitude: hasGps ? String(gps.latitude) : "",
                     longitude: hasGps ? String(gps.longitude) : "",
                     analyzed: "true",
+                    // Recorded so a stale stamp is detectable instead of permanent: a
+                    // photo stamped by another prompt reads as un-analysed next time.
+                    prompt_version: version ?? "",
                     total_attendees: attendees === null ? "" : String(attendees),
                     raised_hands: hands === null ? "" : String(hands),
                     percentage_with_hands_up: percentage === null ? "" : String(percentage),

@@ -15,7 +15,7 @@ vi.mock("@aws-sdk/client-s3", async importOriginal => {
     }
 })
 
-import { getCachedResult, parseEndpoint, photoMeta, putCachedResult, putPhoto } from "@/lib/storage"
+import { deletePhoto, getCachedResult, parseEndpoint, photoMeta, putCachedResult, putPhoto, resultKey } from "@/lib/storage"
 
 type Input = Record<string, unknown>
 let responses: Record<string, (input: Input) => unknown>
@@ -75,6 +75,7 @@ describe("S3 storage helpers", () => {
             raised_hands: 10,
             percentage_with_hands_up: 25,
             caption: "Keynote audience with raised hands.",
+            prompt_version: null,
         })
         expect(sentNames()).not.toContain("GetObjectCommand")
     })
@@ -133,6 +134,75 @@ describe("S3 storage helpers", () => {
         })
         expect(new URLSearchParams(copy.Tagging as string).get("analyzed")).toBe("true")
         expect(new URLSearchParams(copy.Tagging as string).get("attendees")).toBe("40")
+    })
+
+    it("serves the stamp only while its prompt version is the one in force", async () => {
+        responses.HeadObjectCommand = () => ({
+            Metadata: { analyzed: "true", total_attendees: "40", raised_hands: "10", prompt_version: "aaaaaaaaaaaa" },
+        })
+        // Same version: the stamp answers, and nothing is fetched from the bucket.
+        expect(await getCachedResult("photo.jpg", "aaaaaaaaaaaa")).toMatchObject({ total_attendees: 40, prompt_version: "aaaaaaaaaaaa" })
+        expect(sentNames()).not.toContain("GetObjectCommand")
+
+        // Another version: the stamp is stale, so the versioned cache is tried instead.
+        send.mockClear()
+        responses.GetObjectCommand = () => { throw new Error("NoSuchKey") }
+        expect(await getCachedResult("photo.jpg", "bbbbbbbbbbbb")).toBeNull()
+        expect(inputFor("GetObjectCommand")).toMatchObject({ Bucket: "analysis", Key: "bbbbbbbbbbbb/photo.jpg.json" })
+    })
+
+    it("keeps serving the stamp when the agent cannot be asked for a version", async () => {
+        // A null version means "unknown", not "stale": without the agent there is
+        // nothing to compare against, and a served cache beats an outage.
+        responses.HeadObjectCommand = () => ({
+            Metadata: { analyzed: "true", total_attendees: "12", raised_hands: "3", prompt_version: "aaaaaaaaaaaa" },
+        })
+        expect(await getCachedResult("photo.jpg", null)).toMatchObject({ total_attendees: 12, prompt_version: "aaaaaaaaaaaa" })
+        expect(sentNames()).not.toContain("GetObjectCommand")
+    })
+
+    it("writes the cache under the prompt version the answer came back with", async () => {
+        expect(resultKey("photo.jpg")).toBe("photo.jpg.json")
+        expect(resultKey("photo.jpg", "aaaaaaaaaaaa")).toBe("aaaaaaaaaaaa/photo.jpg.json")
+
+        responses.HeadObjectCommand = () => ({ Metadata: {} })
+        await putCachedResult("session.jpg", { total_attendees: 7, raised_hands: 1, prompt_version: "aaaaaaaaaaaa" })
+
+        expect(inputFor("PutObjectCommand")).toMatchObject({ Bucket: "analysis", Key: "aaaaaaaaaaaa/session.jpg.json" })
+        expect(inputFor("CopyObjectCommand")).toMatchObject({ Metadata: { analyzed: "true", prompt_version: "aaaaaaaaaaaa" } })
+    })
+
+    it("refuses a prompt version that would escape the cache prefix", async () => {
+        // The version becomes a key segment, so anything but 12 hex characters falls
+        // back to the flat key rather than writing outside the bucket layout.
+        responses.HeadObjectCommand = () => ({ Metadata: {} })
+        await putCachedResult("session.jpg", { total_attendees: 7, prompt_version: "../../etc/passwd" })
+
+        expect(inputFor("PutObjectCommand")).toMatchObject({ Key: "session.jpg.json" })
+        expect(inputFor("CopyObjectCommand")).toMatchObject({ Metadata: { prompt_version: "" } })
+    })
+
+    it("deletes the photo and every prompt's cached copy of it", async () => {
+        responses.ListObjectsV2Command = () => ({
+            Contents: [
+                { Key: "aaaaaaaaaaaa/session.jpg.json" },
+                { Key: "bbbbbbbbbbbb/session.jpg.json" },
+                { Key: "session.jpg.json" },
+                { Key: "another.jpg.json" },
+            ],
+            IsTruncated: false,
+        })
+        await deletePhoto("session.jpg")
+
+        const deleted = send.mock.calls
+            .filter(([command]) => (command as object).constructor.name === "DeleteObjectCommand")
+            .map(([command]) => (command as { input: { Bucket: string; Key: string } }).input)
+        expect(deleted).toEqual([
+            { Bucket: "snaps", Key: "session.jpg" },
+            { Bucket: "analysis", Key: "aaaaaaaaaaaa/session.jpg.json" },
+            { Bucket: "analysis", Key: "bbbbbbbbbbbb/session.jpg.json" },
+            { Bucket: "analysis", Key: "session.jpg.json" },
+        ])
     })
 
     it("parses host:port endpoints with an explicit TLS hint", () => {

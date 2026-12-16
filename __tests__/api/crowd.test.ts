@@ -12,18 +12,22 @@ const storage = vi.hoisted(() => ({
     deletePhoto: vi.fn(),
 }))
 const analyzePhoto = vi.hoisted(() => vi.fn())
+const currentPromptVersion = vi.hoisted(() => vi.fn())
 vi.mock("server-only", () => ({}))
 vi.mock("@/lib/storage", () => storage)
-vi.mock("@/lib/analysis", () => ({ analyzePhoto, AGENT_URL: "http://agent:8000", AGENT_TIMEOUT_MS: 1000 }))
+vi.mock("@/lib/analysis", () => ({ analyzePhoto, currentPromptVersion, AGENT_URL: "http://agent:8000", AGENT_TIMEOUT_MS: 1000 }))
 
 import { GET as images } from "@/app/api/images/route"
 import { POST as reset } from "@/app/api/reset/route"
 import { POST as upload } from "@//app/api/upload/route"
 import { GET as stageImage } from "@//app/api/stage-image/route"
 
+const PROMPT_VERSION = "90e862a9591b"
+
 beforeEach(() => {
     vi.clearAllMocks()
     storage.photoMeta.mockResolvedValue({ latitude: null, longitude: null })
+    currentPromptVersion.mockResolvedValue(PROMPT_VERSION)
 })
 
 describe("crowd API", () => {
@@ -46,6 +50,19 @@ describe("crowd API", () => {
         expect(analyzePhoto).toHaveBeenCalledWith("new.JPG")
         expect(storage.putCachedResult).toHaveBeenCalledWith("new.JPG", { total_attendees: 30, raised_hands: 6, caption: "Fresh" })
         expect(storage.getPhoto).not.toHaveBeenCalled()
+        // The cache is asked about the prompt in force, so a stale entry cannot answer.
+        expect(storage.getCachedResult).toHaveBeenCalledWith("cached.JPG", PROMPT_VERSION)
+        expect(storage.getCachedResult).toHaveBeenCalledWith("new.JPG", PROMPT_VERSION)
+        expect(body.promptVersion).toBe(PROMPT_VERSION)
+    })
+    it("still serves the cache when the agent cannot say which prompt is in force", async () => {
+        currentPromptVersion.mockResolvedValueOnce(null)
+        storage.listPhotos.mockResolvedValue([{ path: "cached.JPG", size: 10, modified: new Date("2026-09-21T00:00:00Z") }])
+        storage.getCachedResult.mockResolvedValue({ total_attendees: 12, raised_hands: 3, caption: "Cached" })
+        const body = await (await images()).json()
+        expect(storage.getCachedResult).toHaveBeenCalledWith("cached.JPG", null)
+        expect(body.photos[0].attendees).toBe(12)
+        expect(body.promptVersion).toBeNull()
     })
     it("requires explicit reset confirmation", async () => {
         expect((await reset(new Request("http://localhost/api/reset", { method: "POST" }))).status).toBe(403)

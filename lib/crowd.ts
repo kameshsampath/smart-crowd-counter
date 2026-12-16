@@ -11,8 +11,21 @@ export const PROMPT_PATTERN = `POST /analyze  (ADK agent service)
 -- 2. The ADK agent fetches the photo directly from 'snaps', downscales an in-memory copy
 --    (<=1280px) to fit the model's context window, and prompts the vision model for JSON:
 --    { total_attendees, raised_hands, percentage_with_hands_up, caption }
--- 3. Results are stamped onto the photo's RustFS S3 metadata/tags and cached in 'analysis'
---    so analyzed photos are never sent to the model again.`
+-- 3. The instructions live in agent/prompts/crowd-v1.md. The version is the first 12 hex
+--    characters of that file's sha256, and the agent answers with prompt_version.
+-- 4. Results are cached in 'analysis' at <prompt_version>/<photo>.json and stamped onto
+--    the photo's S3 metadata/tags with the same version, so a photo is not sent to the
+--    model again while the prompt version is unchanged. Edit the prompt and the version
+--    changes, the cache key no longer matches, and the photo is re-analysed on demand.`
+
+/**
+ * A prompt version is the first 12 hex of the prompt file's sha256. It becomes an S3
+ * key segment, so anything else is rejected rather than written: the value arrives
+ * over HTTP, and a path in a key is a path traversal waiting to happen.
+ */
+export function promptVersionOf(value: unknown): string | null {
+    return typeof value === "string" && /^[0-9a-f]{12}$/.test(value) ? value : null
+}
 
 export type Photo = {
     latitude?: number | null

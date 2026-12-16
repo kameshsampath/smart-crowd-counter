@@ -704,6 +704,17 @@ details[open] summary svg {
     font-size: 12px;
 }
 
+/* The prompt version sits beside the heading: the panel shows which instructions
+   produced the numbers, instead of restating prompt text it cannot keep in sync. */
+.code-heading .prompt-version {
+    margin-left: 8px;
+    padding: 2px 6px;
+    background: var(--tint);
+    color: var(--muted);
+    font-size: 10px;
+    font-weight: 400;
+}
+
 pre {
     white-space: pre-wrap;
     overflow-wrap: anywhere;
