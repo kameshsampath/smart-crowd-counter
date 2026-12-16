@@ -203,6 +203,8 @@ The app ships as two tiers. The first is the whole demo; the second is a deliber
 - Shared photo library with a confirmed reset flow. A retry token protects cleanup against partial failures.
 - The photo list is paged: twelve photos per request, newest first, so a library of a thousand photos costs twelve object reads and no more analysis than the page needs.
 
+Corpora are how you give tier 2 enough to say anything: `mise run corpus` writes synthetic photos with a manifest, and `mise run corpus-upload` pushes them through the app's own upload route so `captured_at` and `city` are filled in the way a real upload fills them. Files copied straight into the bucket leave both null, and every row lands in the null partition.
+
 > [!IMPORTANT]
 > Tier 2 is yours only from a checkout. The writer is DuckDB through `uv`, and the web image ships no Python, so in compose `ICEBERG_ENABLED` stays false. Setting it there writes nothing and reports nothing. This is the one thing about the split that a reader hits by surprise, which is why it is stated here rather than 30 lines into a section.
 
@@ -271,7 +273,7 @@ The web app talks to storage through `@aws-sdk/client-s3` and the agent through 
 ## Further reading
 
 - [Why Apache Iceberg](docs/why-apache-iceberg.md) - what a table format adds to an inference pipeline, and when one JSON file per photo is the right answer
-- [Analysis history](docs/analysis-history.md) - turning the second tier on, and what each row carries
+- [Analysis history](docs/analysis-history.md) - turning the second tier on, generating a corpus to feed it, and what each row carries
 - [Ask the history](docs/ask-the-history.md) - a question, one reviewed `SELECT`, and no model-written SQL
 - [Costs and limits](docs/costs-and-limits.md) - what the estimates are not, and what a shared demo means for your data
 

@@ -24,6 +24,31 @@ mise run web-dev
 
 `ICEBERG_ENABLED=false` writes nothing, and a clone with no table bucket behaves exactly as it did before the table existed. The JSON cache stays the fast path and answers alone.
 
+## Give it something to chew on
+
+Eight demo photos are one page, and a page in one city on one day gives the table nothing to prune on. Generate more and push them through the app:
+
+```sh
+mise run corpus                      # 24 synthetic photos into .corpus/, with manifest.json
+mise run corpus-upload               # upload 20 of them through the app's own upload route
+mise run corpus-upload COUNT=60      # more rows, across more days and cities
+mise run corpus-upload EDGE=1        # include the five hard cases, for comparing models
+```
+
+Uploading through the app is the point, not a shortcut. `captured_at` and `city` are derived from EXIF and the reverse geocoder *at upload*, so a file copied straight into the `snaps` bucket leaves both null; every row then lands in the null partition and the report looks broken rather than empty. `corpus-upload` posts four at a time with the same header the browser sends, so the resulting objects are indistinguishable from a user's.
+
+The script prints the spread it achieved, because that spread decides whether the table is worth reading yet:
+
+```text
+{ "uploaded": 19, "distinct_days": 4, "distinct_cities": 5,
+  "hint": "analyse a page in the dashboard, then `mise run iceberg-report`" }
+```
+
+> [!NOTE]
+> Nothing is analysed at upload, so no rows appear yet. Analysis happens on a page load, and the table is written after that response. Browse the dashboard for a couple of pages, twelve photos at a time, and the rows accumulate. That keeps the cost visible: one model call per photo is the thing you are paying for, and simulating a hundred users means a hundred calls.
+
+On simulating several users: the app has one shared library and no sessions, so concurrent users are not something the data can express. What the corpus gives you is the *shape* those users would produce, many photos spread across days and cities, which is what partitioning and the chat actually depend on.
+
 Analyse a page of photos, then read the history:
 
 ```sh

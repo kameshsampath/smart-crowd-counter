@@ -13,6 +13,7 @@ A local, self-contained AI app: Next.js frontend/API, RustFS (Apache-2.0, single
 | `mise run verify` | Sensors: S3-only guard, doc budgets, prompt keys, shellcheck, typecheck, tests |
 | `mise run env-check` | Toolchain, storage settings, and `lms ls`/`lms ps`/`lms server status` for the default provider; exits non-zero when not ready |
 | `mise run corpus` | Generate a synthetic photo corpus plus `manifest.json` into `.corpus/` (`COUNT`, `SEED`, `OUT`); the five edge cases come first |
+| `mise run corpus-upload` | Upload a corpus through the app's own `/api/upload` (`COUNT`, `EDGE=1` for the hard cases, `APP_URL`, `DIR`), so `captured_at` and `city` are derived as a user's are |
 | `mise run agent-smoke` | Send one sample photo through the running agent and check the four parsed keys plus the prompt version (needs the model; never part of `verify`) |
 | `mise run iceberg-enable` | Enable the `warehouse` bucket for the Iceberg catalog (signed per-bucket call, idempotent) |
 | `mise run iceberg-init` | Create `crowd.analyses` (format v2) partitioned by `day(captured_at)` |
