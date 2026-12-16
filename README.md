@@ -5,9 +5,12 @@
 ![Python](https://img.shields.io/badge/python-%3E%3D3.12-3776AB?logo=python)
 ![Next.js](https://img.shields.io/badge/Next.js-16-00000?logo=next.js)
 ![React](https://img.shields.io/badge/React-19-61DAFB?logo=react)
+![Apache Iceberg](https://img.shields.io/badge/Apache%20Iceberg-1.0.7-3F8AA0?logo=apache)
 [![Docker](https://img.shields.io/badge/docker-compose-2496ED?logo=docker)](docker-compose.yml)
 
-Upload conference session photos and get estimates of attendee count, raised hands, and a caption for each photo. Everything runs on your own machine: a Google ADK agent calls a local vision model through LM Studio (the default) or Ollama, and photos are stored in RustFS. An optional map shows where each photo was taken, using EXIF GPS.
+Upload conference session photos and get estimates of attendee count, raised hands, and a caption for each photo. Everything runs on your own machine: a Google ADK agent calls a local vision model through LM Studio (the default) or Ollama, and photos are stored in RustFS. A map shows where each photo was taken, from EXIF GPS.
+
+That stack is the whole demo and runs from `docker compose up`. On top of it, and only from a checkout, the app can keep every model run in an Apache Iceberg table: that upgrade is what makes the library queryable across photos. Start with [Run it](#run-it); read [What you get](#what-you-get) when you want the second tier.
 
 ## Run it
 
@@ -155,7 +158,12 @@ flowchart LR
     A -->|"S3 GET photo"| M
     A -->|"lm_studio / ollama_chat"| O["LM Studio :1234<br/>or Ollama :11434"]
     O --> V["vision model<br/>default qwen/qwen2.5-vl-7b"]
+    W -.->|"tier 2, host only"| D["DuckDB via uv"]
+    D -.->|"one row per run"| I["Iceberg crowd.analyses<br/>warehouse bucket"]
+    I -.->|"read-only SELECT"| W
 ```
+
+Solid edges are the compose stack. Dotted edges are the optional second tier, which needs a checkout because it spawns Python.
 
 ## API flow
 
@@ -180,16 +188,29 @@ sequenceDiagram
     W-->>B: dashboard JSON
 ```
 
-## Features
+## What you get
+
+The app ships as two tiers. The first is the whole demo; the second is a deliberate upgrade, not something you forgot to switch on.
+
+**Tier 1 — the demo.** Upload, per-photo analysis, dashboard, session map, reset. One vision-model call per photo, cached so repeat views are free. Runs from `docker compose up` with no Python and no extra bucket.
+
+**Tier 2 — durable history.** The same app, plus every fresh analysis appended to an Apache Iceberg table, one row per model run, so a repeat of the same photo is a new row rather than an overwrite. Questions that span many photos are then one scan instead of one object read per photo, and the dashboard gains a panel you can ask in plain words, with the SQL shown under every answer.
 
 - Upload JPG, JPEG, or PNG photos, up to 4 at a time, 3.75 MB and 8000 x 8000 px each. Oversized photos are rejected in the browser before upload.
 - Eight synthetic sample photos in `data/` (CC0, illustrated figures, no real people) to demo the app before any real photo exists. `mise run corpus` generates a larger set into `.corpus/`, with `manifest.json` ground truth and the five edge cases (empty room, occlusion, low light, no GPS, no datetime) that the happy path never produces. See [`data/README.md`](data/README.md).
-- Per-photo attendee and raised-hand estimates and a caption, from one vision-model call per photo. Results are cached, so repeat views are free.
 - Dashboard with a hands-up donut chart and light and dark themes.
 - Session map with GPS pins from EXIF, linked back to the source photo.
 - Shared photo library with a confirmed reset flow. A retry token protects cleanup against partial failures.
-- Optional analysis history in an Apache Iceberg table: one row per model run, so a repeat of the same photo is a new row rather than an overwrite. Off by default.
-- Ask the history in plain words, with the SQL shown under every answer. The model resolves names from a committed semantic model; it never writes SQL.
+- The photo list is paged: twelve photos per request, newest first, so a library of a thousand photos costs twelve object reads and no more analysis than the page needs.
+
+> [!IMPORTANT]
+> Tier 2 is yours only from a checkout. The writer is DuckDB through `uv`, and the web image ships no Python, so in compose `ICEBERG_ENABLED` stays false. Setting it there writes nothing and reports nothing. This is the one thing about the split that a reader hits by surprise, which is why it is stated here rather than 30 lines into a section.
+
+## Upgrade to durable history
+
+[**Analysis history**](docs/analysis-history.md) — the three setup calls, what each row carries, why writes are batched and best-effort, and the two lists the report prints.
+[**Ask the history**](docs/ask-the-history.md) — how a question becomes one reviewed `SELECT`, and why the model never writes SQL.
+[**Why Apache Iceberg**](docs/why-apache-iceberg.md) — what a table format adds to an inference pipeline, what it costs, and when one JSON file per photo is the right answer.
 
 ## GPS and the session map
 
@@ -201,65 +222,6 @@ node scripts/check-gps.mjs path/to/photo.jpg
 
 > [!NOTE]
 > If `gps` is `null`, re-export the photo with location included. Uploads also return a warning ("N of M photos had no GPS location..."), so missing pins are never silent.
-
-## Analysis history in Apache Iceberg (optional)
-
-The dashboard is served from the JSON cache, which is one object read per photo. Alongside it, the app can append every fresh analysis to an Apache Iceberg table, `crowd.analyses`, so questions that span many photos ("which day was busiest", "how did the spread move when the prompt changed") are answered by one scan instead of one object read per photo.
-
-It is off by default: `ICEBERG_ENABLED=false` writes nothing, and a clone with no table bucket behaves exactly as it did before the table existed.
-
-```sh
-mise run storage-provision   # creates the warehouse bucket beside snaps and analysis
-mise run iceberg-enable      # enables that bucket for the catalog (per-bucket, idempotent)
-mise run iceberg-init        # creates crowd.analyses, format v2, partitioned by day(captured_at)
-
-export ICEBERG_ENABLED=true  # then start the app the usual way
-mise run web-dev
-```
-
-Analyse a page of photos, then read the history:
-
-```sh
-mise run iceberg-report   # per-day totals, and the rows a date filter would drop
-mise run iceberg-state    # format version, partition specs and columns, from the catalog
-mise run iceberg-demo     # evolve the partition to city, printing files planned before and after
-```
-
-`iceberg-demo` is the evolution in one command: it changes the spec from day-of-capture to city on a table that already holds rows, then prints what one query plans under each layout. The files it plans are the honest metric; a stopwatch over a handful of rows measures the page cache.
-
-The report prints two things on purpose. `captured_at` is the camera's own clock, taken from EXIF at upload, and a photo with no date tag keeps it null rather than borrowing the upload time. `day(captured_at)` files those rows in a null partition, which a date filter skips in silence, so the second list names exactly what the day totals leave out.
-
-> [!IMPORTANT]
-> A table created before the `city` column existed needs one command from the checkout that has an older database, not from your browser: `mise run iceberg-migrate`. It adds the column and moves the spec to `city`, both idempotent. Days are still reported correctly afterwards, but the files stop being organised by day, which is the cost of a partition change and the thing `iceberg-demo` exists to show.
-
-> [!IMPORTANT]
-> The writer is DuckDB, spawned through `uv`, and the web image does not ship Python. Analysis history is a host-run feature (`mise run web-dev`), not a compose one; in the containers `ICEBERG_ENABLED` stays false.
-
-Each row also carries the `city` the photo was taken in, resolved from its GPS by a reverse geocoder (OpenStreetMap's Nominatim) once at upload time, because a partition value has to exist before it can be used. Set `GEOCODER_URL` to a self-hosted instance to keep the lookups local.
-
-> [!NOTE]
-> Writes are batched: a page of twelve analyses is one commit, one snapshot and one file per day partition. The commit is scheduled after the response, so a page load never waits on it, and a failed write is logged and dropped, because losing history is cheaper than losing an answer. Only photos uploaded through the app carry `captured_at`, since the date is read from EXIF at upload time; photos copied straight into `snaps` keep it null.
-
-## Ask the data (optional)
-
-With the history table on, the dashboard gains "Ask the history": a question about the analysis rows, answered with a table and the SQL that produced it.
-
-```sh
-export ICEBERG_ENABLED=true     # the chat reads the Iceberg table, not the cache
-mise run web-dev                # plus the agent: mise run agent-dev
-```
-
-Ask it things like "how many photos per city", "average attendees per day of capture" or "which prompt version has the worst hands-up rate". The answers come from [`semantic/crowd.yaml`](semantic/crowd.yaml): six metrics and eight dimensions, each a name the query layer knows how to compile.
-
-How it works, and what it is not:
-
-- **The model resolves, it does not write SQL.** The local model picks metric and dimension names out of that file and fills a small JSON object. `lib/query.ts` validates every field against the file, compiles one statement by hand, and refuses anything else. A name the file does not declare is a refusal a person can read, not a query nobody reviewed.
-- **Two attempts, then it gives up.** A local 7B model misreads a question fairly often, so a bad answer gets one more turn with the validator's message as its correction. Refusals from the model come back as they are: "the history does not record revenue" is a better answer than a guess.
-- **Every statement is read-only and row-limited.** Compiled queries always end in `LIMIT`, and both the app and `scripts/iceberg/sql.py` refuse a statement that is not a single `SELECT`. The SQL sits under the answer so you can check it.
-- **Nulls are rows.** A photo with no date has no day, so a per-day answer shows a `—` group rather than dropping those rows.
-
-> [!NOTE]
-> Question answering needs the agent, which needs the vision model runtime; `mise run env-check` says whether it is ready. Without it the panel reports that the model could not be reached. Like the writer, the chat is a host-run feature because the query runs DuckDB through `uv`.
 
 ## Verify
 
@@ -306,14 +268,12 @@ The web app talks to storage through `@aws-sdk/client-s3` and the agent through 
 > [!NOTE]
 > Two endpoint details are set explicitly in both clients, because the default behaviour of each SDK does not suit a local S3 server: path-style addressing (`forcePathStyle` in the SDK, `addressing_style: path` in botocore), and checksums only when a request requires them, since RustFS rejects the flexible checksums both SDKs now send by default.
 
-## Costs and limits
+## Further reading
 
-> [!WARNING]
-> This is a shared demo. All app users see the same photo library, and a confirmed reset deletes it for everyone. Restrict access before use.
-
-- Inference is local and free, but slow. Model choice and GPU availability dominate latency.
-- Counts are AI estimates, not attendance records. Totals across photos are not unique attendees, and hands-up percentage is not a general engagement metric.
-- Open vision models count crowds less accurately than frontier hosted models. Treat estimates as rough.
+- [Why Apache Iceberg](docs/why-apache-iceberg.md) - what a table format adds to an inference pipeline, and when one JSON file per photo is the right answer
+- [Analysis history](docs/analysis-history.md) - turning the second tier on, and what each row carries
+- [Ask the history](docs/ask-the-history.md) - a question, one reviewed `SELECT`, and no model-written SQL
+- [Costs and limits](docs/costs-and-limits.md) - what the estimates are not, and what a shared demo means for your data
 
 ## References
 
@@ -322,6 +282,7 @@ The web app talks to storage through `@aws-sdk/client-s3` and the agent through 
 - [Ollama](https://ollama.com/) - alternative local model runtime
 - [tensor-tamer](https://github.com/kameshsampath/tensor-tamer) - ranks GGUF and MLX models that fit your memory budget, with the sizing math and the `lms` command to serve the pick, when you want to swap in a different vision model
 - [RustFS](https://rustfs.com/) - Apache-2.0, S3-compatible object storage
+- [Apache Iceberg](https://iceberg.apache.org/) - open table format behind the optional analysis history
 - [LiteLLM](https://docs.litellm.ai/) - model client in the agent; its `lm_studio/` and `ollama_chat/` prefixes route to each runtime
 - [AWS CLI](https://aws.amazon.com/cli/) - bucket and object operations against RustFS
 - [uv](https://docs.astral.sh/uv/) - Python package and project manager for the agent

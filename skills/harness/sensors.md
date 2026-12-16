@@ -5,7 +5,7 @@ Every check is deterministic and local. `mise run verify` runs all of them; none
 | Sensor | Proves | Cannot prove |
 |---|---|---|
 | `check-s3-only` | No vendor-specific storage name (server, CLI, license or SDK) in any tracked file outside `skills/` and `scripts/harness/`, lockfiles included | That storage works, and that the clients stay S3-generic |
-| `check-doc-size` | Instruction files stay inside their token budget | That a file is well written |
+| `check-doc-size` | Every tracked markdown file is classified in `budget()` and inside its line budget: 150 for `SKILL.md`, 300 for other skill files, 120 for `AGENTS.md`, 340 for `README.md`, 320 for `docs/`, 160 for a component README, 120 for a prompt file | That a file is well written, or that the budget is the right one |
 | `shellcheck` | Launcher scripts have no common shell defects | That provisioning succeeds against a live server |
 | `typecheck` | TypeScript compiles across app, lib and tests | Runtime behaviour or S3 request shapes |
 | `test` | Vitest suites pass | Anything requiring a container, model call or network |
