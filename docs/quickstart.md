@@ -113,7 +113,7 @@ mise run corpus-upload       # upload them through the app's own upload route
 Uploading through the app is the point: `captured_at` and `city` come from EXIF and the geocoder at upload, so a file copied into the bucket leaves both null.
 
 > [!WARNING]
-> Every photo costs one model call, and analysis happens on a page load. A hundred photos is a hundred calls: an hour on a slow CPU, minutes on a GPU. `COUNT=24 mise run corpus` gives a quicker demo with the same shape.
+> Every photo costs one model call, and analysis happens on a page load. A hundred photos is a hundred calls: an hour on a slow CPU, minutes on a GPU. `COUNT=24 mise run corpus` gives a quicker demo with the same shape. For what these numbers are worth on a laptop, and how to move to a bigger model, see [Costs and limits](costs-and-limits.md).
 
 **Done when** the spread covers more than one day and more than one city:
 
