@@ -14,17 +14,30 @@ The same property makes the answer auditable. Every answer in the panel shows it
 
 ## What the file declares
 
-Three kinds of entry, shaped to Apache Ossie 0.1.1 but read by this app's own small loader rather than Ossie tooling, because 0.2.0 is still in development.
+Three kinds of entry, using the Apache Ossie core specification's own keys (0.3.0.dev0). The file is read by this app's small loader rather than Ossie tooling, but the shape is the spec's, and `mise run check-ossie` validates it against the vendored schema.
 
-| Entry | What it is | Example |
-|---|---|---|
-| Dataset | A table, with a description and a primary key | `crowd.analyses` |
-| Dimension | A column you can group or filter by | `city`, `prompt_version`, `captured_at` |
-| Metric | A named aggregate over one column | `photos`, `average_attendees`, `total_attendees` |
+| Entry | Ossie key | What it is | Example |
+|---|---|---|---|
+| Dataset | `datasets[]` | A source table, with a description and a primary key | `source: crowd.analyses` |
+| Field | `datasets[].fields[]` | A column you can group or filter by | `city`, `prompt_version`, `captured_at` |
+| Metric | `datasets[].metrics[]` | A named aggregate over one column | `photos`, `average_attendees` |
 
-`time: true` marks the one extension beyond Ossie 0.1.1: a dimension the query layer may bucket by day, week or month. Ossie core has no field for that formatting, so it is spelled out here.
+A field's `dimension: {is_time: true}` marks it as something the query layer may bucket by day, week or month. The role flag is the spec's; it is independent of the field's `datatype`, so `captured_at` is a `DateTime` that also happens to be a time dimension.
 
-A metric is an expression rather than raw SQL, because the compiler re-checks it. `checkedExpression` accepts one aggregate over one column — `count(*)`, `avg(attendees)` — and refuses anything else. That check is what keeps "the model cannot write SQL" true even if this file is edited carelessly.
+An expression is an object, not a bare string:
+
+```yaml
+- name: average_attendees
+  expression:
+    sql: AVG(source.attendees)
+  datatype: Float
+  description: Mean estimated people in frame.
+```
+
+Ossie writes a source column as `source.column`, so a metric reads `source.attendees` while a field reads the bare `attendees`. The compiler re-checks every expression: `checkedExpression` accepts one aggregate over one column and refuses anything else, which is what keeps "the model cannot write SQL" true even if this file is edited carelessly.
+
+> [!NOTE]
+> Conformance is about the file, not the execution. Ossie defines `OSSIE_SQL_2026` as the portable expression language and deliberately leaves its evaluation to the implementation, so a conformant model is readable by any Ossie consumer while this app's query runner stays DuckDB-specific.
 
 ## What a question may contain
 
@@ -75,9 +88,9 @@ Averages carry `round(..., 2)` and the panel shows them with two decimals always
 
 The chat can only answer what the file declares, so adding a metric is the normal way to extend it.
 
-1. Add an entry under the dataset's `metrics`, with a `name`, a `description` and an `expression`.
-2. Keep the expression to a single aggregate over one column. `count`, `avg`, `sum`, `max` and `min` are allowed; a `CASE`, a join or arithmetic is not, and will be refused.
-3. Run `mise run verify`. The prompt the model receives is generated from this file, so the new name appears in it without further work.
+1. Add an entry under the dataset's `metrics`, with a `name`, an `expression: {sql: ...}`, a `datatype` and a `description`.
+2. Keep the expression to a single aggregate over one column. `COUNT`, `AVG`, `SUM`, `MAX` and `MIN` are allowed; a `CASE`, a join or arithmetic is not, and will be refused.
+3. Run `mise run verify`. `check-ossie` proves the file still conforms, and the prompt the model receives is generated from this file, so the new name appears in it without further work.
 4. Ask the question. If the model keeps choosing the wrong name, improve the `description` — that text is the only thing the model sees about the metric.
 
 > [!NOTE]

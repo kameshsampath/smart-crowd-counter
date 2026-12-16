@@ -102,7 +102,7 @@ describe("Compiled SQL", () => {
     it("re-checks the metric expression instead of trusting the file", () => {
         // A metric is text pasted into a statement, so a wrong one has to fail here.
         for (const expression of ["count(*); drop table x", "avg(attendees) from elsewhere", "unknown(attendees)", "count(2)"]) {
-            const broken = { ...model, dataset: { ...model.dataset, metrics: [{ name: "m", description: "d", expression }] } }
+            const broken = { ...model, dataset: { ...model.dataset, metrics: [{ name: "m", description: "d", sql: expression, datatype: null }] } }
             expect(() => compileQuery(broken, validateQuery(broken, { metrics: ["m"] })), expression).toThrow(QueryRefused)
         }
     })
@@ -203,9 +203,9 @@ describe("The resolve loop", () => {
 
 describe("The prompt the model receives", () => {
     it("lists every name it may use and nothing else", () => {
-        const prompt = resolvePrompt(model.dataset.metrics, model.dataset.dimensions)
+        const prompt = resolvePrompt(model.dataset.metrics, model.dataset.fields)
         for (const metric of model.dataset.metrics) expect(prompt).toContain(`- ${metric.name}:`)
-        for (const dimension of model.dataset.dimensions) expect(prompt).toContain(`- ${dimension.name}`)
+        for (const dimension of model.dataset.fields) expect(prompt).toContain(`- ${dimension.name}`)
         expect(prompt).toContain("You do not write SQL")
         expect(prompt).not.toContain("crowd.analyses")
     })
@@ -214,13 +214,13 @@ describe("The prompt the model receives", () => {
         // A local 7B model answered "average attendees per day of capture" with
         // dimensions [city, captured_at] and hit the two-dimension limit, so the rule has
         // to be stated rather than implied.
-        const prompt = resolvePrompt(model.dataset.metrics, model.dataset.dimensions)
+        const prompt = resolvePrompt(model.dataset.metrics, model.dataset.fields)
         expect(prompt).toContain("MUST also appear in \"dimensions\"")
         expect(prompt).toContain("Add a dimension ONLY when the question names a way to group")
     })
 
     it("carries a worked example that resolves the day-of-capture question", () => {
-        const prompt = resolvePrompt(model.dataset.metrics, model.dataset.dimensions)
+        const prompt = resolvePrompt(model.dataset.metrics, model.dataset.fields)
         expect(prompt).toContain('"bucketOn": "captured_at"')
         const example = prompt.slice(prompt.indexOf("Examples:"))
         expect(example).toContain("Average attendees per day of capture")

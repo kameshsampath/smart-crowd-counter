@@ -62,8 +62,8 @@ AWS_DEFAULT_REGION = "us-east-1"
 # ---------------------------------------------------------------------------
 
 [tasks.verify]
-description = "All fast sensors: S3-only guard, doc budgets, prompt keys, shellcheck, typecheck, unit tests"
-depends = ["check-s3-only", "check-doc-size", "check-prompt-keys", "shellcheck", "typecheck", "test"]
+description = "All fast sensors: S3-only guard, doc budgets, Ossie conformance, prompt keys, shellcheck, typecheck, unit tests"
+depends = ["check-s3-only", "check-doc-size", "check-ossie", "check-prompt-keys", "shellcheck", "typecheck", "test"]
 
 [tasks.corpus]
 description = "Generate a synthetic photo corpus with manifest.json into .corpus/ (COUNT=24 SEED=20260109, OUT to change directory)"
@@ -80,6 +80,10 @@ run = 'bash scripts/harness/check-doc-size.sh'
 [tasks.check-s3-only]
 description = "Fail if a vendor-specific storage server, CLI, license or SDK reference creeps back in"
 run = 'bash scripts/harness/check-s3-only.sh'
+
+[tasks.check-ossie]
+description = "Fail if the semantic model deviates from the vendored Apache Ossie schema (0.3.0.dev0)"
+run = 'uv run --with "jsonschema>=4.26.0" --with "pyyaml>=6.0.3" python scripts/harness/check_ossie.py semantic/crowd.yaml'
 
 [tasks.check-prompt-keys]
 description = "Fail if the vision prompt drops a key the agent and the app both parse"

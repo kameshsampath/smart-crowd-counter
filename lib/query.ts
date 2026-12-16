@@ -1,6 +1,6 @@
 import "server-only"
 
-import type { Dataset, Dimension, Metric, SemanticModel } from "./semantic"
+import type { Dataset, Field, Metric, SemanticModel } from "./semantic"
 
 /**
  * A question compiled into SQL over the semantic model, and the checks that let it run.
@@ -56,9 +56,18 @@ function metricNamed(dataset: Dataset, name: unknown): Metric {
     return metric
 }
 
-function dimensionNamed(dataset: Dataset, name: unknown): Dimension {
-    const dimension = dataset.dimensions.find(candidate => candidate.name === name)
-    if (!dimension) refuse(`"${String(name)}" is not one of the dimensions this model offers: ${dataset.dimensions.map(d => d.name).join(", ")}`)
+/**
+ * The dimensions a question may group by: every declared field. Ossie keeps `dimension`
+ * as an optional role object on a field rather than a separate list, but "the fields you
+ * can group by" is what a question means, so the query side keeps that word.
+ */
+function dimensionsOf(dataset: Dataset): Field[] {
+    return dataset.fields
+}
+
+function dimensionNamed(dataset: Dataset, name: unknown): Field {
+    const dimension = dimensionsOf(dataset).find(candidate => candidate.name === name)
+    if (!dimension) refuse(`"${String(name)}" is not one of the dimensions this model offers: ${dimensionsOf(dataset).map(d => d.name).join(", ")}`)
     return dimension
 }
 
@@ -85,7 +94,7 @@ export function validateQuery(model: SemanticModel, raw: unknown): StructuredQue
 
     const bucket = input.bucket === "day" || input.bucket === "week" || input.bucket === "month" ? input.bucket : null
     const bucketOn = bucket ? dimensionNamed(dataset, input.bucketOn).name : null
-    if (bucket && !dataset.dimensions.find(dimension => dimension.name === bucketOn)?.time) {
+    if (bucket && !dimensionsOf(dataset).find(dimension => dimension.name === bucketOn)?.time) {
         refuse(`"${String(input.bucketOn)}" is not a time dimension, so it cannot be bucketed.`)
     }
 
@@ -162,7 +171,7 @@ export function compileQuery(model: SemanticModel, query: StructuredQuery): Comp
 
     for (const name of query.metrics) {
         const metric = metricNamed(dataset, name)
-        const expression = checkedExpression(metric.expression)
+        const expression = checkedExpression(metric.sql)
         // An average is the only aggregate here that can land on a long tail of decimals,
         // and a row of 17.253333333 reads as false precision for an AI estimate. Two
         // decimals; counts and sums are integers and are left alone.
@@ -185,7 +194,7 @@ export function compileQuery(model: SemanticModel, query: StructuredQuery): Comp
     // validateQuery always fills the limit, but the type says it may be absent, and a
     // statement without one is a catalog scan: default it here rather than assume.
     const limit = query.limit ?? MAX_ROWS
-    let sql = `SELECT ${select.join(", ")}\nFROM ${dataset.table}`
+    let sql = `SELECT ${select.join(", ")}\nFROM ${dataset.source}`
     if (where.length) sql += `\nWHERE ${where.join("\n  AND ")}`
     if (group.length) sql += `\nGROUP BY ${group.join(", ")}`
     if (query.orderBy) sql += `\nORDER BY ${query.orderBy.metric} ${query.orderBy.direction.toUpperCase()}`
@@ -202,7 +211,7 @@ function bucketExpression(bucket: "day" | "week" | "month", column: string): str
 
 function timeColumnForWindow(dataset: Dataset, query: StructuredQuery): string {
     const column = query.bucketOn
-        ?? dataset.dimensions.find(dimension => dimension.time)?.name
+        ?? dimensionsOf(dataset).find(dimension => dimension.time)?.name
         ?? refuse("A date window needs a time dimension in the model.")
     return dimensionNamed(dataset, column).name
 }
@@ -221,10 +230,12 @@ function literalFor(time: boolean, value: string): string {
  * time, which is what makes "the model cannot write SQL" true even if the YAML is wrong.
  */
 export function checkedExpression(expression: string): string {
-    const match = expression.trim().match(/^(count|avg|sum|max|min)\(\s*(\*|[a-z_][a-z0-9_]*)\s*\)$/i)
+    // Ossie writes a source column as `source.column`, so the prefix is accepted and then
+    // dropped: the statement reads the dataset's own relation, where the column is bare.
+    const match = expression.trim().match(/^(count|avg|sum|max|min)\(\s*((?:source\.)?\*|[a-z_][a-z0-9_]*|source\.[a-z_][a-z0-9_]*)\s*\)$/i)
     if (!match) throw new QueryRefused(`"${expression}" is not a single aggregate over one column.`)
     const aggregate = match[1].toLowerCase()
-    const column = match[2]
+    const column = match[2].replace(/^source\./, "")
     if (!AGGREGATES.has(aggregate)) throw new QueryRefused(`"${aggregate}" is not an allowed aggregate.`)
     if (column !== "*" && !IDENTIFIER.test(column)) throw new QueryRefused(`"${column}" is not a column name.`)
     return `${aggregate}(${column})`

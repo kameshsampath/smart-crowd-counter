@@ -1,62 +1,108 @@
 # The semantic model the chat is allowed to talk to.
 #
-# Shaped to Apache Ossie 0.1.1 -- datasets, dimensions, metrics -- but read by this
-# app with one small YAML loader rather than Ossie tooling, because 0.2.0 is still in
-# development. Nothing here is SQL: a metric is a name over a column expression, and
-# `lib/semantic.ts` compiles the query. A model that can fill in a name from a closed
-# set cannot invent a join, a subquery or a function call, which is the point.
+# Conforms to the Apache Ossie core specification, version 0.3.0.dev0: one model per
+# document, `version`, `name` and `datasets` at the root, `datasets[].fields` for
+# groupable attributes and `datasets[].metrics` for aggregates. The keys and shapes here
+# are the specification's, not this app's, so the file can be read by any Ossie consumer
+# and checked against the published schema. `mise run check-ossie` does that check.
 #
-# Ossie core 0.1.1 has no field for a time dimension's formatting, so `time` is the one
-# extension here: a column the query layer may bucket by day, week or month.
-version: "0.1.1"
+# What conformance does not buy: the expressions are written in OSSIE_SQL_2026, whose
+# evaluation Ossie deliberately leaves to the implementation. Our runner is DuckDB, so a
+# portable model does not make this app's execution portable. It means another Ossie
+# consumer could read this file and know what the metrics mean.
+#
+# Field and metric names are what the chat resolves a question into. A model that can
+# fill in a name from a closed set cannot invent a join, a subquery or a function call,
+# which is the point. Edit this file to teach the chat a new question.
+version: "0.3.0.dev0"
 name: crowd
 description: Crowd estimates from a local vision model, one row per analysis run.
 
 datasets:
   - name: analyses
+    # A string source is a table reference whose interpretation belongs to the consumer.
+    source: crowd.analyses
+    primary_key:
+      - run_id
     description: >-
       One row per model run over one photo. Repeats of the same photo are separate
       rows, because the model is not deterministic; a row appears when the model ran,
       not when someone opened the photo.
-    table: crowd.analyses
-    primary_key: run_id
-    dimensions:
+    fields:
       - name: city
+        expression:
+          sql: city
+        datatype: String
         description: Where the photo was taken, resolved from its GPS.
       - name: prompt_version
+        expression:
+          sql: prompt_version
+        datatype: String
         description: The instructions in force when the model ran.
       - name: provider
+        expression:
+          sql: provider
+        datatype: String
         description: The runtime that served the model.
       - name: model
+        expression:
+          sql: model
+        datatype: String
         description: The model weights that produced the answer.
       - name: photo_path
+        expression:
+          sql: photo_path
+        datatype: String
         description: The photo in the snaps bucket. The join key to the corpus manifest.
       - name: run_id
+        expression:
+          sql: run_id
+        datatype: String
         description: One analysis attempt.
       - name: captured_at
+        expression:
+          sql: captured_at
+        datatype: DateTime
+        dimension:
+          is_time: true
         description: >-
           The camera's own clock, no time zone. Null when the photo carries no EXIF
           date, and such rows fall in no day bucket at all.
-        time: true
       - name: analyzed_at
+        expression:
+          sql: analyzed_at
+        datatype: DateTimeTz
+        dimension:
+          is_time: true
         description: When the model ran, as an instant.
-        time: true
     metrics:
       - name: photos
+        expression:
+          sql: COUNT(*)
+        datatype: Integer
         description: Analyses recorded, one per model run.
-        expression: count(*)
       - name: average_attendees
+        expression:
+          sql: AVG(source.attendees)
+        datatype: Float
         description: Mean estimated people in frame.
-        expression: avg(attendees)
       - name: total_attendees
+        expression:
+          sql: SUM(source.attendees)
+        datatype: Integer
         description: Sum of estimated people in frame.
-        expression: sum(attendees)
       - name: max_attendees
+        expression:
+          sql: MAX(source.attendees)
+        datatype: Integer
         description: The busiest single photo.
-        expression: max(attendees)
       - name: average_percentage
+        expression:
+          sql: AVG(source.percentage)
+        datatype: Float
         description: Mean share of people with a hand up.
-        expression: avg(percentage)
       - name: average_latency_ms
-        description: What one run cost in time.
-        expression: avg(latency_ms)
+        expression:
+          sql: AVG(source.latency_ms)
+        datatype: Float
+        description: What one run cost in time, in milliseconds.

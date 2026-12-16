@@ -90,7 +90,9 @@ export async function ask(
     },
 ): Promise<AskOutcome> {
     const { dataset } = model
-    const prompt = resolvePrompt(dataset.metrics, dataset.dimensions)
+    // Ossie declares fields, with `dimension.is_time` as a role flag; the prompt keeps
+    // calling the groupable ones dimensions, which is the word a question uses.
+    const prompt = resolvePrompt(dataset.metrics, dataset.fields)
     let feedback = ""
     let lastSql: string | undefined
 

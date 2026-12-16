@@ -5,9 +5,12 @@ import path from "node:path"
 /**
  * The semantic model the chat may query, and the only names it may use.
  *
- * The file is Apache Ossie-shaped (0.1.1) but read here without Ossie tooling, whose
- * 0.2.0 is still in development. That keeps the artifact reviewable as a diff and
- * keeps the app free of a schema validator it would have to track.
+ * The file conforms to the Apache Ossie core specification (0.3.0.dev0): `fields` with an
+ * `expression: {sql}` object, an optional `dimension: {is_time}` role flag, and
+ * dataset-scoped `metrics`. It is still read here by a small parser rather than Ossie
+ * tooling, which keeps the artifact reviewable as a diff, but the shape is no longer
+ * ours to invent: `mise run check-ossie` validates this file against the published
+ * schema, so a key this parser tolerates but the spec does not fails the build.
  *
  * The parser below handles the subset such a file uses: block maps, block sequences,
  * plain and quoted scalars, and `>` / `|` folded and literal blocks. It is deliberately
@@ -16,17 +19,38 @@ import path from "node:path"
  * compiler cannot deliver.
  */
 
-export type Dimension = { name: string; description: string; time: boolean }
-export type Metric = { name: string; description: string; expression: string }
+/** A field: an Ossie `datasets[].fields` entry, with the groupable ones usable as dimensions. */
+export type Field = {
+    name: string
+    description: string
+    /** The portable expression, which for a field is a column reference. */
+    sql: string
+    /** Ossie's `dimension.is_time` role flag: a field that may be bucketed by time. */
+    time: boolean
+    datatype: string | null
+}
+
+/** A dataset-scoped metric: one aggregate over fields or source columns. */
+export type Metric = {
+    name: string
+    description: string
+    sql: string
+    datatype: string | null
+}
+
 export type Dataset = {
     name: string
     description: string
-    table: string
-    primaryKey: string | null
-    dimensions: Dimension[]
+    source: string
+    primaryKey: string[]
+    fields: Field[]
     metrics: Metric[]
 }
+
 export type SemanticModel = { version: string; name: string; description: string; dataset: Dataset }
+
+/** The spec version this loader and the validator are written against. */
+export const OSSIE_VERSION = "0.3.0.dev0"
 
 /** Where the model lives: the repo copy, or SEMANTIC_MODEL for an experiment. */
 export function modelPath(): string {
@@ -58,20 +82,47 @@ export function parseModel(document: unknown): SemanticModel {
     const datasets = asList(root.datasets, "datasets")
     if (datasets.length !== 1) throw new Error(`semantic model: expected exactly one dataset, found ${datasets.length}`)
     const dataset = asMap(datasets[0], "dataset")
-    const dimensions = asList(dataset.dimensions ?? [], "dimensions").map(entry => {
-        const map = asMap(entry, "dimension")
-        return { name: scalar(map.name, "dimension name"), description: scalar(map.description, `${map.name} description`), time: map.time === true }
-    })
-    const metrics = asList(dataset.metrics ?? [], "metrics").map(entry => {
-        const map = asMap(entry, "metric")
+
+    // Ossie keys, not ours: fields, each with an expression object, and an optional
+    // `dimension` role object carrying `is_time`.
+    const fields = asList(dataset.fields ?? [], "fields").map(entry => {
+        const map = asMap(entry, "field")
+        const fieldName = scalar(map.name, "field name")
+        const expression = asMap(map.expression, `${fieldName} expression`)
+        const role = map.dimension ? asMap(map.dimension, `${fieldName} dimension`) : {}
         return {
-            name: scalar(map.name, "metric name"),
-            description: scalar(map.description, `${map.name} description`),
-            expression: scalar(map.expression, `${map.name} expression`),
+            name: fieldName,
+            description: String(map.description ?? ""),
+            sql: scalar(expression.sql, `${fieldName} expression sql`),
+            time: role.is_time === true,
+            datatype: map.datatype ? scalar(map.datatype, `${fieldName} datatype`) : null,
         }
     })
-    if (!dimensions.length) throw new Error("semantic model: the dataset declares no dimensions")
+
+    const metrics = asList(dataset.metrics ?? [], "metrics").map(entry => {
+        const map = asMap(entry, "metric")
+        const metricName = scalar(map.name, "metric name")
+        const expression = asMap(map.expression, `${metricName} expression`)
+        return {
+            name: metricName,
+            description: String(map.description ?? ""),
+            sql: scalar(expression.sql, `${metricName} expression sql`),
+            datatype: map.datatype ? scalar(map.datatype, `${metricName} datatype`) : null,
+        }
+    })
+
+    if (!fields.length) throw new Error("semantic model: the dataset declares no fields")
     if (!metrics.length) throw new Error("semantic model: the dataset declares no metrics")
+
+    // A field and a dataset-scoped metric share one namespace in the spec, so a collision
+    // would make a name ambiguous to the model choosing from the list.
+    const clash = fields.find(field => metrics.some(metric => metric.name === field.name))
+    if (clash) throw new Error(`semantic model: "${clash.name}" is declared as both a field and a metric`)
+
+    const primaryKey = dataset.primary_key === undefined
+        ? []
+        : asList(dataset.primary_key, "primary_key").map(entry => scalar(entry, "primary_key entry"))
+
     return {
         version,
         name,
@@ -79,9 +130,10 @@ export function parseModel(document: unknown): SemanticModel {
         dataset: {
             name: scalar(dataset.name, "dataset name"),
             description: String(dataset.description ?? ""),
-            table: scalar(dataset.table, "dataset table"),
-            primaryKey: dataset.primary_key ? scalar(dataset.primary_key, "primary_key") : null,
-            dimensions,
+            // A string source is a table reference whose interpretation is the consumer's.
+            source: typeof dataset.source === "string" ? scalar(dataset.source, "dataset source") : "",
+            primaryKey,
+            fields,
             metrics,
         },
     }

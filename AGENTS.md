@@ -10,7 +10,7 @@ A local, self-contained AI app: Next.js frontend/API, RustFS (Apache-2.0, single
 | `npm run dev` | Run Next.js dev server |
 | `npm test` | Run vitest tests |
 | `npm run build` | Production build |
-| `mise run verify` | Sensors: S3-only guard, doc budgets, prompt keys, shellcheck, typecheck, tests |
+| `mise run verify` | Sensors: S3-only guard, doc budgets, Ossie conformance, prompt keys, shellcheck, typecheck, tests |
 | `mise run env-check` | Toolchain, storage settings, and `lms ls`/`lms ps`/`lms server status` for the default provider; exits non-zero when not ready |
 | `mise run corpus` | Generate a synthetic photo corpus plus `manifest.json` into `.corpus/` (`COUNT`, `SEED`, `OUT`); the five edge cases come first |
 | `mise run corpus-upload` | Upload a corpus through the app's own `/api/upload` (`COUNT`, `EDGE=1` for the hard cases, `APP_URL`, `DIR`), so `captured_at` and `city` are derived as a user's are |
@@ -37,7 +37,7 @@ A local, self-contained AI app: Next.js frontend/API, RustFS (Apache-2.0, single
 - `agent/prompts/crowd-v1.md` — the vision prompt. Its version is the first 12 hex characters of the file's sha256, which the agent reports as `prompt_version`; the app uses it in the cache key and the photo stamp
 - `mise.toml` — tools, environment and the task contract for the local stack
 - `scripts/` — `dev.sh` (WSL2/Linux/macOS) and `dev.ps1` (Windows PowerShell) wrappers that start the compose stack and warn when the model server is unreachable, `generate-sample-photos.mjs` (`--count` corpora plus `manifest.json`), `iceberg/analyses.py` (the table's DDL, batched writer and report), `iceberg/sql.py` (one read-only statement), plus `scripts/harness/` sensor bodies
-- `semantic/crowd.yaml` — the semantic model for the chat: datasets, dimensions and metrics, shaped to Apache Ossie 0.1.1 and read without Ossie tooling. It is the closed set of names a question may resolve to, so it is the file to edit when the chat should answer something new
+- `semantic/crowd.yaml` — the semantic model for the chat, conforming to the Apache Ossie core spec 0.3.0.dev0 (`datasets[].fields`, `datasets[].metrics`, `expression: {sql}`); read by `lib/semantic.ts` rather than Ossie tooling. It is the closed set of names a question may resolve to, so it is the file to edit when the chat should answer something new. `mise run check-ossie` validates it against the vendored schema in `semantic/schema/`, so a key the spec does not define fails `verify`
 - `skills/harness/` — agent-only build discipline: phases, sensors, commit rules, storage reference
 - `docs/` — the long form, where the README points instead of growing: `quickstart.md` (the whole tier 1 -> tier 2 arc in commands, each section ending in a check before the next), `why-apache-iceberg.md` (what a table format gives an inference pipeline, and when it is overkill), `analysis-history.md` (the second tier: turning it on, the host-only constraint, what each row carries), `ask-the-history.md` (resolving a question to one reviewed `SELECT`), `semantic-model.md` (the closed name set, the query limits, adding a metric), `costs-and-limits.md`. New prose goes here, not into `README.md`
 - `.harness/phases.toml` — append-only phase ledger, written only by `mise run phase`; local state, gitignored like `work/BUILDLOG.md`
