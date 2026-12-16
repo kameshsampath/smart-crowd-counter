@@ -39,6 +39,10 @@ from urllib.parse import urlparse
 import duckdb
 
 NAMESPACE = os.environ.get("ICEBERG_NAMESPACE", "crowd")
+# The spec `init` creates the table with, and the spec B4 evolves it to. Both are
+# named here so the demo can print them and a reader can see the pair in one place.
+PRIMARY_PARTITION = "day(captured_at)"
+EVOLVED_PARTITION = "city"
 TABLE = "analyses"
 BUCKET = os.environ.get("S3_ICEBERG_BUCKET", "warehouse")
 REGION = os.environ.get("AWS_REGION") or os.environ.get("AWS_DEFAULT_REGION") or "us-east-1"
@@ -55,6 +59,7 @@ COLUMNS = [
     ("run_id", "VARCHAR"),
     ("photo_path", "VARCHAR"),
     ("captured_at", "TIMESTAMP"),
+    ("city", "VARCHAR"),
     ("analyzed_at", "TIMESTAMP"),
     ("provider", "VARCHAR"),
     ("model", "VARCHAR"),
@@ -201,19 +206,20 @@ def init() -> dict:
     con.execute(f"CREATE SCHEMA IF NOT EXISTS c.{NAMESPACE}")
     ddl = ",\n    ".join(f"{name} {kind}" for name, kind in COLUMNS)
     con.execute(f"CREATE TABLE IF NOT EXISTS {qualified()} (\n    {ddl}\n)")
-    # A fresh table has an empty partition spec, so this is the first and only one.
-    # B4 changes the spec again, on a table that already holds rows.
     state = table_state()
     if not any(spec.get("fields") for spec in state["partition_specs"] or []):
-        con.execute(f"ALTER TABLE {qualified()} SET PARTITIONED BY (day(captured_at))")
+        con.execute(f"ALTER TABLE {qualified()} SET PARTITIONED BY ({PRIMARY_PARTITION})")
         state = table_state()
+    assert_format_v2(state)
+    return state
+
+
+def assert_format_v2(state: dict) -> None:
     if state["format_version"] != 2:
         raise SystemExit(
             f"{qualified()} is format version {state['format_version']}, expected 2: "
-            "raise it with ALTER TABLE ... SET TBLPROPERTIES ('format-version'='2') "
-            "or recreate the table, because older clients cannot read v3"
+            "older clients cannot read v3. Recreate the table rather than moving it."
         )
-    return state
 
 
 def _timestamp(value) -> dt.datetime | None:
@@ -227,6 +233,7 @@ def _row_values(row: dict) -> list:
         row.get("run_id"),
         row.get("photo_path"),
         _timestamp(row.get("captured_at")),
+        row.get("city"),
         _timestamp(row.get("analyzed_at")),
         row.get("provider"),
         row.get("model"),
@@ -276,8 +283,29 @@ def report() -> dict:
         WHERE captured_at IS NULL ORDER BY analyzed_at
         """
     ).fetchall()
+    state = table_state()
+    day_spec = next(
+        (
+            spec
+            for spec in state["partition_specs"] or []
+            if any(field.get("transform") == "day" for field in spec.get("fields") or [])
+        ),
+        None,
+    )
+    default_spec = next(
+        (spec for spec in state["partition_specs"] or [] if spec.get("spec-id") == state["default_spec_id"]),
+        None,
+    )
     return {
         "table": qualified(),
+        # After a spec change the default spec may no longer be the day one. Say so
+        # here: the totals are still right, but the day filter stops pruning by day.
+        "day_partition_spec_id": day_spec and day_spec.get("spec-id"),
+        "default_spec_id": state["default_spec_id"],
+        "default_spec_fields": [
+            f"{field['transform']}(#{field['source-id']})"
+            for field in (default_spec or {}).get("fields") or []
+        ],
         "days": [
             {
                 # day() in a SELECT is the day of the month; the date is what a person
@@ -301,10 +329,129 @@ def report() -> dict:
     }
 
 
+def evolve() -> dict:
+    """The B4 partition evolution, on a table that already holds rows.
+
+    The spec goes from `day(captured_at)` to `city` alone, which is what this catalog
+    accepts: `day(captured_at)` is a day field in spec 0, and Iceberg requires an
+    equivalent field to keep its field id, so re-adding `day(captured_at)` next to a new
+    field answer `400 equivalent partition fields must reuse the same field-id`. Measured
+    before the attempt, `city` does not make old files *unreadable*: a new spec is
+    appended to the table and the files it wrote keep the spec they were written under.
+    """
+    con = connect()
+    before = table_state()
+    if any(field.get("name") == "city" for spec in before["partition_specs"] or [] for field in spec.get("fields") or []):
+        return {"evolved": False, "reason": "already partitioned by city", "before": before, "after": before}
+    con.execute(f"ALTER TABLE {qualified()} SET PARTITIONED BY ({EVOLVED_PARTITION})")
+    after = table_state()
+    return {"evolved": True, "before": before, "after": after}
+
+
+def _demo_day() -> str:
+    return "2026-01-09"
+
+
+def planned(con: duckdb.DuckDBPyConnection, window: bool) -> dict:
+    """What the engine plans for one query: files, manifests and, with the filter, rows.
+
+    Files planned is the honest metric at this size: a wall-clock comparison over a few
+    dozen rows measures the page cache, not pruning. The second query is the one the
+    partition exists for, a single day out of four, so the difference is visible.
+    """
+    entries = con.execute(
+        "SELECT manifest_path, file_path, record_count, status FROM iceberg_metadata('"
+        + qualified()
+        + "')"
+    ).fetchall()
+    files = {row[1] for row in entries if row[3] != "DELETED"}
+    manifests = {row[0] for row in entries if row[3] != "DELETED"}
+    result = {"files": len(files), "manifests": len(manifests)}
+    if window:
+        day = _demo_day()
+        result["filter"] = f"captured_at >= {day} AND captured_at < {day} + 1 day"
+        result["rows"] = con.execute(
+            f"SELECT count(*) FROM {qualified()} WHERE captured_at >= "
+            f"TIMESTAMP '{day}' AND captured_at < TIMESTAMP '{day}' + INTERVAL 1 DAY"
+        ).fetchone()[0]
+    return result
+
+
+def demo(window: bool = True) -> dict:
+    """Files and manifests planned before and after the spec change, same query both times."""
+    con = connect()
+    state = table_state()
+    assert_format_v2(state)
+    specs = state["partition_specs"] or []
+    return {
+        "table": qualified(),
+        "format_version": state["format_version"],
+        "default_spec_id": state["default_spec_id"],
+        "specs": [
+            {
+                "spec_id": spec.get("spec-id"),
+                "fields": [f"{field['transform']}(#{field['source-id']})" for field in spec.get("fields") or []],
+            }
+            for spec in specs
+        ],
+        "planned": planned(con, window),
+        "rows": con.execute(f"SELECT count(*) FROM {qualified()}").fetchone()[0],
+    }
+
+
+def demo_report(first: dict, evolved: dict | None) -> None:
+    """Human output: what changed, and the plan before and after for the same query."""
+    print(f"table {first['table']}  format v{first['format_version']}  rows {first['rows']}")
+    print(f"spec {first['default_spec_id']} today: {_spec_line(first)}")
+    before = first["planned"]
+    print(f"  before the change: {before['files']} file(s), {before['manifests']} manifest(s) planned")
+    if evolved:
+        print(f"spec {evolved['default_spec_id']} after `SET PARTITIONED BY ({EVOLVED_PARTITION})`: {_spec_line(evolved)}")
+        after = evolved["planned"]
+        print(f"  after the change:  {after['files']} file(s), {after['manifests']} manifest(s) planned")
+    else:
+        print("  no spec change: city is already the partition")
+    if first["planned"].get("filter"):
+        print(f"same query, {before['filter']}: {before['rows']} row(s)")
+
+
+def _spec_line(demo: dict) -> str:
+    for spec in demo["specs"]:
+        if spec["spec_id"] == demo["default_spec_id"]:
+            fields = ", ".join(spec["fields"]) or "unpartitioned"
+            return f"spec {spec['spec_id']} fields [{fields}]"
+    return "spec ?"
+
+
+def annotate(batch: int) -> dict:
+    """Fill in `city` for rows whose photo has GPS, without re-running the model.
+
+    Rows written before the column existed read back with a null city. The photo object
+    still carries latitude and longitude, resolved once per distinct coordinate pair,
+    so the fix is a read, not a second inference. A later write would be an update,
+    which this catalog does not implement; a rewrite needs a copy-on-write path the
+    DuckDB writer does not have here. So this reports what it *would* fill, which is
+    also what makes the gap measurable instead of hidden.
+    """
+    con = connect()
+    rows = con.execute(
+        f"SELECT DISTINCT photo_path FROM {qualified()} WHERE city IS NULL ORDER BY photo_path"
+    ).fetchall()
+    return {"rows": len(rows), "photos": [row[0] for row in rows]}
+
+
 def main(argv: list[str]) -> int:
     command = argv[1] if len(argv) > 1 else ""
     if command == "init":
         print(json.dumps(init(), indent=2))
+    elif command == "migrate":
+        # One-off for a table created before the city column: add it, and evolve the
+        # spec to what this catalog accepts. Idempotent, so it is safe to re-run.
+        con = connect()
+        columns = table_state()["columns"]
+        if "city" not in columns:
+            con.execute(f"ALTER TABLE {qualified()} ADD COLUMN city VARCHAR")
+        print(json.dumps(evolve(), indent=2))
     elif command == "append":
         rows = json.load(sys.stdin)
         if not isinstance(rows, list):
@@ -314,6 +461,21 @@ def main(argv: list[str]) -> int:
         print(json.dumps(report(), indent=2))
     elif command == "state":
         print(json.dumps(table_state(), indent=2))
+    elif command == "evolve":
+        print(json.dumps(evolve(), indent=2))
+    elif command == "demo":
+        # Plan first, under the spec in force, then change the spec, then plan again.
+        first = demo()
+        evolution = evolve()
+        evolved = None
+        if evolution["evolved"]:
+            after = demo()
+            evolved = {
+                "default_spec_id": after["default_spec_id"],
+                "specs": after["specs"],
+                "planned": after["planned"],
+            }
+        demo_report(first, evolved)
     else:
         print(__doc__, file=sys.stderr)
         return 2

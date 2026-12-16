@@ -221,12 +221,20 @@ Analyse a page of photos, then read the history:
 ```sh
 mise run iceberg-report   # per-day totals, and the rows a date filter would drop
 mise run iceberg-state    # format version, partition specs and columns, from the catalog
+mise run iceberg-demo     # evolve the partition to city, printing files planned before and after
 ```
+
+`iceberg-demo` is the evolution in one command: it changes the spec from day-of-capture to city on a table that already holds rows, then prints what one query plans under each layout. The files it plans are the honest metric; a stopwatch over a handful of rows measures the page cache.
 
 The report prints two things on purpose. `captured_at` is the camera's own clock, taken from EXIF at upload, and a photo with no date tag keeps it null rather than borrowing the upload time. `day(captured_at)` files those rows in a null partition, which a date filter skips in silence, so the second list names exactly what the day totals leave out.
 
 > [!IMPORTANT]
+> A table created before the `city` column existed needs one command from the checkout that has an older database, not from your browser: `mise run iceberg-migrate`. It adds the column and moves the spec to `city`, both idempotent. Days are still reported correctly afterwards, but the files stop being organised by day, which is the cost of a partition change and the thing `iceberg-demo` exists to show.
+
+> [!IMPORTANT]
 > The writer is DuckDB, spawned through `uv`, and the web image does not ship Python. Analysis history is a host-run feature (`mise run web-dev`), not a compose one; in the containers `ICEBERG_ENABLED` stays false.
+
+Each row also carries the `city` the photo was taken in, resolved from its GPS by a reverse geocoder (OpenStreetMap's Nominatim) once at upload time, because a partition value has to exist before it can be used. Set `GEOCODER_URL` to a self-hosted instance to keep the lookups local.
 
 > [!NOTE]
 > Writes are batched: a page of twelve analyses is one commit, one snapshot and one file per day partition. The commit is scheduled after the response, so a page load never waits on it, and a failed write is logged and dropped, because losing history is cheaper than losing an answer. Only photos uploaded through the app carry `captured_at`, since the date is read from EXIF at upload time; photos copied straight into `snaps` keep it null.

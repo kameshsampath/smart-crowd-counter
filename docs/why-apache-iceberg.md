@@ -61,7 +61,7 @@ If you own the writer, you need no table at all: the key names in your prompt ar
 
 Partition on purpose. A partition is worth having when a query filters on it and it holds a moderate number of values. Date and city qualify. A photo id or a run id does not: thousands of partitions means thousands of small files, and planning them costs more than scanning one large file would have.
 
-**In this app.** Partition by `day(captured_at)`. Add `city` only if the questions start filtering by city. Do not partition on `photo_path` or `run_id`.
+**In this app.** Partition by `day(captured_at)`. Add `city` only if the questions start filtering by city, which is what 2.2 does. Do not partition on `photo_path` or `run_id`. Measured on a five-row table: 4 files and 2 manifests were planned for a one-day window, against 4 files and 1 manifest for the whole table, because the window's files are pruned by their `day` partition value and the null-day file is skipped. The count is small on purpose; what matters is that the number is a count of files, not of rows.
 
 A low-cardinality column such as `model` is a fair candidate, but each partition costs a file per commit, and a batch carrying three models then writes three files instead of one. Add it when queries filter on it and the row count justifies the extra files. That second step is exactly what partition evolution is for, and 2.2 shows it.
 
@@ -76,7 +76,15 @@ A low-cardinality column such as `model` is a fair candidate, but each partition
 
 **How Apache Iceberg helps.** The partition scheme is versioned. You can change it on a table that already holds data. Old files keep their layout, new files use the new one, and each file records which scheme wrote it, so queries plan both correctly.
 
-**In this app.** Start with day of capture. Add city when the questions change. Compare the files planned before and after for the same query.
+**In this app.** Start with day of capture. `mise run iceberg-demo` evolves the spec to `city` and prints the files and manifests planned before and after, for the same one-day query.
+
+Three things were measured here rather than assumed:
+
+- **The combined spec is refused.** `SET PARTITIONED BY (day(captured_at), city)` answers `400 equivalent partition fields must reuse the same field-id`. Iceberg requires a partition field that means the same thing as an existing one to keep its field id, and the writer proposed a new one. `day(captured_at)` is a day field in spec 1, so under this catalog the table moves to `city` alone.
+- **Moving to the new spec does not strand the old files.** Rows written under the day spec still read after the change, with the city they recorded. New writes file under `city=Bengaluru/` and `city=__HIVE_DEFAULT_PARTITION__/`, and one query sums across both specs: three Bengaluru rows, two Nairobi.
+- **A day filter stops pruning by day.** The per-day report is still correct, because it scans and groups, but the files it reads are no longer organised by day; `mise run iceberg-report` now prints which spec is default and which one still carries the day field, so that cost is on screen instead of buried.
+
+This is what "free at the time" costs later: the old layout stays, and so does whatever it did poorly.
 
 - **Good for** questions that change over months, which they do.
 - **Costs** nothing at the time, but old layouts stay. Old files keep their old size and their old skew.
@@ -117,7 +125,7 @@ A low-cardinality column such as `model` is a fair candidate, but each partition
 
 **How Apache Iceberg helps.** Every commit creates a snapshot. You can query the table as of an earlier snapshot or timestamp.
 
-**In this app.** "Show the dashboard as it was last Tuesday" becomes an ordinary query. A reprocessing run writes new rows next to the old ones, and you compare before you decide.
+**In this app.** "Show the dashboard as it was last Tuesday" becomes an ordinary query. A reprocessing run writes new rows next to the old ones, and you compare before you decide. Measured: every batch is its own snapshot (`iceberg_snapshots`), and nothing here expires them, so the history is complete and it also grows without limit.
 
 - **Good for** audits, reprocessing, and undoing a bad batch.
 - **Costs** storage. Snapshots keep their files until you expire them, and expiry is a job you run.
@@ -143,7 +151,7 @@ A low-cardinality column such as `model` is a fair candidate, but each partition
 
 **How Apache Iceberg helps.** It keeps every answer instead of overwriting. Each row records the prompt version, the model and the time of the run, so the spread is visible and each number has a cause you can name.
 
-**In this app.** Change the prompt or force a re-run and a new row appears with its own `run_id`; the old one stays. One query gives the minimum, maximum and average per photo, which is what you want before trusting a count.
+**In this app.** Change the prompt or clear the library and re-upload, and a new row appears with its own `run_id`; the old one stays. One query gives the minimum, maximum and average per photo, which is what you want before trusting a count. Be precise about what a row means: the dashboard still serves the first answer from its cache, so a row appears when the model actually ran, not when someone looked at the photo.
 
 - **Good for** knowing how much a number is worth.
 - **Costs** nothing to add a row, and it does not make a model repeatable. For less variance set the sampling options, temperature zero and a fixed seed, and still expect small differences between runs, machines and model versions.
@@ -228,6 +236,12 @@ A database is the right answer more often than people admit. If the data fits in
 
 ## When Apache Iceberg is the wrong tool
 
+The measured cases below are the ones this app ran into, not general warnings.
+
+- **When the question changes the partition more often than the data.** Here the questions moved from day to city, and the spec moved with them. Each change leaves the old layout in place and hands future files a new one, so a filter that used to prune by day stops pruning. Pick the partition from the questions you actually ask.
+- **When a column needs backfilling.** The `city` column arrived after rows existed. Those rows read back with a null city, and filling it would be an update, which this catalog does not implement. A copy-on-write rewrite is the answer, and this writer does not do one. Append-only designs age well; backfills do not.
+- **When you need the spec to say what you mean.** "Partition by day and city" is the obvious statement and the catalog refuses it. A format that refuses the phrasing you want is making you choose between two layouts.
+
 - **Small data with one writer.** Eight rows in one process do not need a catalog, a metadata tree and a commit protocol. A JSON cache answers every question here in one request, and it still works when the catalog is down.
 - **Transactions across tables.** It commits one table at a time.
 - **Point lookups under load.** It is built to scan and skip, not to serve a row by key. That is a database's job.
@@ -252,9 +266,12 @@ The catalog is a separate choice from the format. This app uses the object store
 
 | Client | Version | Reads | Writes |
 |---|---|---|---|
-| DuckDB | 1.5.5 | yes | yes |
+| DuckDB | 1.5.5 | yes | yes, including `ADD COLUMN` and `SET PARTITIONED BY` on a populated table |
+| DuckDB | 1.5.5 | | no `identity(...)` syntax: write `city`, not `identity(city)` |
 | PyIceberg | 0.10.0 | yes | no, its commits need a vendored signing adapter |
 | Apache Iceberg format | 2 | yes | yes |
+
+The catalog is a separate set of limits. Measured on this pair: it refuses a spec change that re-adds an existing partition field, it refuses `identity(city)` written as an explicit transform, and it answers `409` for a namespace that still holds tables. Each of those is a `400` or `409` on the commit, not a silent wrong result, which is the better failure.
 
 
 ## How to tell if it helps

@@ -269,6 +269,14 @@ echo
 description = "Create crowd.analyses (format v2) partitioned by day(captured_at)"
 run = 'uv run --with duckdb==$DUCKDB_VERSION python scripts/iceberg/analyses.py init'
 
+[tasks.iceberg-migrate]
+description = "One-off, idempotent: add the city column and evolve the spec on a table created before B4"
+run = 'uv run --with duckdb==$DUCKDB_VERSION python scripts/iceberg/analyses.py migrate'
+
+[tasks.iceberg-demo]
+description = "Evolve the spec to city and print files and manifests planned before and after the same query"
+run = 'uv run --with duckdb==$DUCKDB_VERSION python scripts/iceberg/analyses.py demo'
+
 [tasks.iceberg-report]
 description = "Per-day totals from the analyses table, plus the rows a date filter would drop"
 run = 'uv run --with duckdb==$DUCKDB_VERSION python scripts/iceberg/analyses.py report'

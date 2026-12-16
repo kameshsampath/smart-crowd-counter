@@ -29,6 +29,8 @@ export type AnalysisRow = {
     photo_path: string
     /** The camera's wall clock, "2026-01-09T09:00:00", or null when the file has no date. */
     captured_at: string | null
+    /** Reverse-geocoded city, or null without GPS or a geocoder answer. Second key. */
+    city: string | null
     /** When the model ran, which is a real instant and is stored as UTC. */
     analyzed_at: string
     provider: string | null
@@ -94,6 +96,7 @@ export function analysisRow(input: {
     runId: string
     photoPath: string
     capturedAt: string | null
+    city: string | null
     analyzedAt: Date
     promptVersion: string | null
     agent: AgentStamp
@@ -105,6 +108,7 @@ export function analysisRow(input: {
         run_id: input.runId,
         photo_path: input.photoPath,
         captured_at: input.capturedAt,
+        city: input.city,
         analyzed_at: stampOf(input.analyzedAt),
         provider: input.agent.provider,
         model: input.agent.model,

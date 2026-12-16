@@ -12,7 +12,7 @@ import {
     S3Client,
 } from "@aws-sdk/client-s3"
 import { normalizeAnalysis, percentageOf, promptVersionOf } from "./crowd"
-import { coordinates } from "./gps"
+import { coordinates, type Coordinates } from "./gps"
 
 export const PHOTOS_BUCKET = process.env.S3_PHOTOS_BUCKET ?? "snaps"
 export const RESULTS_BUCKET = process.env.S3_RESULTS_BUCKET ?? "analysis"
@@ -96,8 +96,13 @@ export function isImagePath(path: string) {
  * What the photo itself says about place and time. `capturedAt` is the camera's wall
  * clock, zone-free by construction (EXIF has no offset), and null when the file has
  * no date tag: the upload time lives in `analyzed_at` and is not borrowed for it.
+ * `city` is the reverse-geocoded place name, null when the photo has no GPS or the
+ * geocoder could not answer.
  */
-export type PhotoMeta = { latitude: number | null; longitude: number | null; capturedAt: string | null }
+export type PhotoMeta = { latitude: number | null; longitude: number | null; capturedAt: string | null; city: string | null }
+
+/** The upload-time facts the photo object carries in its metadata. */
+export type PhotoFacts = Coordinates & { capturedAt: string | null; city: string | null }
 
 function contentTypeFor(path: string) {
     return path.toLowerCase().endsWith(".png") ? "image/png" : "image/jpeg"
@@ -117,7 +122,7 @@ async function bodyBytes(body: unknown): Promise<Buffer> {
     return Buffer.from(await stream.transformToByteArray())
 }
 
-export async function putPhoto(path: string, bytes: Buffer, gps: PhotoMeta) {
+export async function putPhoto(path: string, bytes: Buffer, gps: PhotoFacts) {
     const s3 = storage()
     await ensureBuckets()
     const hasGps = gps.latitude !== null && gps.longitude !== null
@@ -132,6 +137,9 @@ export async function putPhoto(path: string, bytes: Buffer, gps: PhotoMeta) {
                 latitude: hasGps ? String(gps.latitude) : "",
                 longitude: hasGps ? String(gps.longitude) : "",
                 captured_at: gps.capturedAt ?? "",
+                // A partition value once the table records it, so it is bounded and
+                // free of anything a key or a path would choke on.
+                city: gps.city ?? "",
                 analyzed: "false",
             },
         }),
@@ -160,10 +168,12 @@ export async function photoMeta(path: string): Promise<PhotoMeta> {
     const head = await s3.send(new HeadObjectCommand({ Bucket: PHOTOS_BUCKET, Key: path }))
     const rawCapturedAt = metaField(head.Metadata, "captured_at")
     const capturedAt = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$/.test(rawCapturedAt) ? rawCapturedAt : null
+    const rawCity = metaField(head.Metadata, "city")
+    const city = rawCity ? rawCity.slice(0, 120) : null
     const rawLat = metaField(head.Metadata, "latitude")
     const rawLon = metaField(head.Metadata, "longitude")
-    if (!rawLat || !rawLon) return { latitude: null, longitude: null, capturedAt }
-    return { ...coordinates({ latitude: Number(rawLat), longitude: Number(rawLon) }), capturedAt }
+    if (!rawLat || !rawLon) return { latitude: null, longitude: null, capturedAt, city }
+    return { ...coordinates({ latitude: Number(rawLat), longitude: Number(rawLon) }), capturedAt, city }
 }
 
 export async function deletePhoto(path: string) {
@@ -288,9 +298,10 @@ export async function putCachedResult(path: string, analysis: unknown) {
                 Metadata: {
                     latitude: hasGps ? String(gps.latitude) : "",
                     longitude: hasGps ? String(gps.longitude) : "",
-                    // The copy replaces the whole metadata map, so the camera's own
-                    // clock has to be carried over here or the stamp erases it.
+                    // The copy replaces the whole metadata map, so the upload-time
+                    // facts have to be carried over here or the stamp erases them.
                     captured_at: gps.capturedAt ?? "",
+                    city: gps.city ?? "",
                     analyzed: "true",
                     // Recorded so a stale stamp is detectable instead of permanent: a
                     // photo stamped by another prompt reads as un-analysed next time.

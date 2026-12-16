@@ -49,6 +49,7 @@ const row = (index = 0) => analysisRow({
     runId: `run-${index}`,
     photoPath: `photo-${index}.jpg`,
     capturedAt: "2026-01-09T09:00:00",
+    city: "Bengaluru",
     analyzedAt: new Date("2026-12-16T10:00:00Z"),
     promptVersion: "90e862a9591b",
     agent: { provider: "lmstudio", model: "qwen/qwen2.5-vl-7b", maxDimension: 1280 },
@@ -111,6 +112,7 @@ describe("Analysis rows", () => {
             runId: "run-1",
             photoPath: "no-datetime.jpg",
             capturedAt: null,
+            city: null,
             analyzedAt: new Date("2026-12-16T05:30:45.123Z"),
             promptVersion: null,
             agent: { provider: null, model: null, maxDimension: null },
@@ -118,6 +120,7 @@ describe("Analysis rows", () => {
             analysis: { total_attendees: 7 },
         })
         expect(undated.captured_at).toBeNull()
+        expect(undated.city).toBeNull()
         // analyzed_at is a real instant, so it is stamped in UTC with no conversion.
         expect(undated.analyzed_at).toBe("2026-12-16T05:30:45")
         expect(undated).toMatchObject({
@@ -131,6 +134,7 @@ describe("Analysis rows", () => {
             runId: "run-1",
             photoPath: "photo.jpg",
             capturedAt: "2026-01-09T09:00:00",
+            city: "Bengaluru",
             analyzedAt: new Date("2026-12-16T10:00:00Z"),
             promptVersion: "90e862a9591b",
             agent: { provider: "lmstudio", model: "qwen/qwen2.5-vl-7b", maxDimension: 1280 },
@@ -146,6 +150,7 @@ describe("Analysis rows", () => {
             runId: "run-1",
             photoPath: "photo.jpg",
             capturedAt: null,
+            city: "Bengaluru",
             analyzedAt: new Date("2026-12-16T10:00:00Z"),
             promptVersion: "90e862a9591b",
             agent: { provider: "lmstudio", model: "qwen/qwen2.5-vl-7b", maxDimension: 1280 },

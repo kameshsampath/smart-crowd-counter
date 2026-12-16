@@ -37,7 +37,7 @@ const PROMPT_VERSION = "90e862a9591b"
 
 beforeEach(() => {
     vi.clearAllMocks()
-    storage.photoMeta.mockResolvedValue({ latitude: null, longitude: null, capturedAt: null })
+    storage.photoMeta.mockResolvedValue({ latitude: null, longitude: null, capturedAt: null, city: null })
     agentInfo.mockResolvedValue({ promptVersion: PROMPT_VERSION, provider: "lmstudio", model: "qwen/qwen2.5-vl-7b", maxDimension: 1280 })
 })
 
@@ -53,6 +53,7 @@ describe("crowd API", () => {
         storage.photoMeta.mockImplementation(async (path: string) => ({
             latitude: null, longitude: null,
             capturedAt: path === "new.JPG" ? "2026-01-09T09:00:00" : null,
+            city: path === "new.JPG" ? "Bengaluru" : null,
         }))
         analyzePhoto.mockResolvedValueOnce({ total_attendees: 30, raised_hands: 6, caption: "Fresh", prompt_version: PROMPT_VERSION })
         const response = await images(new Request("http://localhost/api/images"))
@@ -78,6 +79,7 @@ describe("crowd API", () => {
         expect(recordAnalysis).toHaveBeenCalledWith(expect.objectContaining({
             photo_path: "new.JPG",
             captured_at: "2026-01-09T09:00:00",
+            city: "Bengaluru",
             provider: "lmstudio",
             model: "qwen/qwen2.5-vl-7b",
             max_dimension: 1280,

@@ -41,8 +41,10 @@ export async function GET(request: Request) {
                     recordAnalysis(analysisRow({
                         runId: randomUUID(),
                         photoPath: object.path,
-                        // The camera's own clock, null when the file has no date tag.
+                        // The camera's own clock, null when the file has no date tag,
+                        // and the city resolved from GPS at upload.
                         capturedAt: meta.capturedAt,
+                        city: meta.city,
                         analyzedAt: new Date(),
                         promptVersion: promptVersionOf(answered?.prompt_version) ?? promptVersion,
                         agent,
