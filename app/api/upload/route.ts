@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto"
 import { MAX_FILES, MAX_IMAGE_BYTES } from "@/lib/crowd"
 import { apiError, limitedFormData, mutationAllowed } from "@/lib/api"
 import { validateImage } from "@/lib/validate-image"
-import { extractGps, Coordinates } from "@/lib/gps"
+import { extractGps, extractCapturedAt, Coordinates } from "@/lib/gps"
 import { putPhoto, deletePhoto } from "@/lib/storage"
 import { withLibraryLock } from "@/lib/library-lock"
 export const dynamic = "force-dynamic"
@@ -22,13 +22,20 @@ async function upload(request: Request) {
     } catch (error) {
         return Response.json({ error: error instanceof Error ? error.message : "Invalid upload." }, { status: 400 })
     }
-    const images: { bytes: Buffer; filename: string; gps: Coordinates }[] = []
+    const images: { bytes: Buffer; filename: string; gps: Coordinates; capturedAt: string | null }[] = []
     try {
         for (const file of files) {
             const bytes = Buffer.from(await file.arrayBuffer())
             const extension = await validateImage(file.name, bytes)
             const stem = file.name.slice(0, file.name.lastIndexOf(".")).replace(/[^A-Za-z0-9_-]/g, "_").slice(0, 80) || "photo"
-            images.push({ bytes, filename: `${stem}-${randomUUID()}.${extension}`, gps: await extractGps(bytes) })
+            // Read the date here, where the bytes already are: the row written later
+            // carries the camera's clock, and a file with no date tag stays null.
+            images.push({
+                bytes,
+                filename: `${stem}-${randomUUID()}.${extension}`,
+                gps: await extractGps(bytes),
+                capturedAt: await extractCapturedAt(bytes),
+            })
         }
     } catch (error) {
         return Response.json({ error: error instanceof Error ? error.message : "Invalid image." }, { status: 400 })
@@ -36,7 +43,7 @@ async function upload(request: Request) {
     const uploaded: string[] = []
     try {
         for (const image of images) {
-            await putPhoto(image.filename, image.bytes, image.gps)
+            await putPhoto(image.filename, image.bytes, { ...image.gps, capturedAt: image.capturedAt })
             uploaded.push(image.filename)
         }
         const missingGps = images.filter(image => image.gps.latitude === null || image.gps.longitude === null).length

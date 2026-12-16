@@ -92,7 +92,12 @@ export function isImagePath(path: string) {
     return /\.(jpe?g|png)$/i.test(path)
 }
 
-export type PhotoMeta = { latitude: number | null; longitude: number | null }
+/**
+ * What the photo itself says about place and time. `capturedAt` is the camera's wall
+ * clock, zone-free by construction (EXIF has no offset), and null when the file has
+ * no date tag: the upload time lives in `analyzed_at` and is not borrowed for it.
+ */
+export type PhotoMeta = { latitude: number | null; longitude: number | null; capturedAt: string | null }
 
 function contentTypeFor(path: string) {
     return path.toLowerCase().endsWith(".png") ? "image/png" : "image/jpeg"
@@ -126,6 +131,7 @@ export async function putPhoto(path: string, bytes: Buffer, gps: PhotoMeta) {
             Metadata: {
                 latitude: hasGps ? String(gps.latitude) : "",
                 longitude: hasGps ? String(gps.longitude) : "",
+                captured_at: gps.capturedAt ?? "",
                 analyzed: "false",
             },
         }),
@@ -152,10 +158,12 @@ export async function getPhoto(path: string): Promise<{ bytes: Buffer; contentTy
 export async function photoMeta(path: string): Promise<PhotoMeta> {
     const s3 = storage()
     const head = await s3.send(new HeadObjectCommand({ Bucket: PHOTOS_BUCKET, Key: path }))
+    const rawCapturedAt = metaField(head.Metadata, "captured_at")
+    const capturedAt = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$/.test(rawCapturedAt) ? rawCapturedAt : null
     const rawLat = metaField(head.Metadata, "latitude")
     const rawLon = metaField(head.Metadata, "longitude")
-    if (!rawLat || !rawLon) return { latitude: null, longitude: null }
-    return coordinates({ latitude: Number(rawLat), longitude: Number(rawLon) })
+    if (!rawLat || !rawLon) return { latitude: null, longitude: null, capturedAt }
+    return { ...coordinates({ latitude: Number(rawLat), longitude: Number(rawLon) }), capturedAt }
 }
 
 export async function deletePhoto(path: string) {
@@ -280,6 +288,9 @@ export async function putCachedResult(path: string, analysis: unknown) {
                 Metadata: {
                     latitude: hasGps ? String(gps.latitude) : "",
                     longitude: hasGps ? String(gps.longitude) : "",
+                    // The copy replaces the whole metadata map, so the camera's own
+                    // clock has to be carried over here or the stamp erases it.
+                    captured_at: gps.capturedAt ?? "",
                     analyzed: "true",
                     // Recorded so a stale stamp is detectable instead of permanent: a
                     // photo stamped by another prompt reads as un-analysed next time.

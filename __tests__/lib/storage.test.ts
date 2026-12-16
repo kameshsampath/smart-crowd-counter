@@ -39,26 +39,26 @@ beforeEach(() => {
 describe("S3 storage helpers", () => {
     it("returns null GPS coordinates when object metadata is empty or missing", async () => {
         responses.HeadObjectCommand = () => ({ Metadata: { latitude: "", longitude: "" } })
-        expect(await photoMeta("photo.jpg")).toEqual({ latitude: null, longitude: null })
+        expect(await photoMeta("photo.jpg")).toEqual({ latitude: null, longitude: null, capturedAt: null })
 
         responses.HeadObjectCommand = () => ({ Metadata: {} })
-        expect(await photoMeta("photo.jpg")).toEqual({ latitude: null, longitude: null })
+        expect(await photoMeta("photo.jpg")).toEqual({ latitude: null, longitude: null, capturedAt: null })
 
         expect(inputFor("HeadObjectCommand")).toMatchObject({ Bucket: "snaps", Key: "photo.jpg" })
     })
 
     it("parses valid GPS object metadata and rejects partial or out-of-range coordinates", async () => {
         responses.HeadObjectCommand = () => ({ Metadata: { latitude: "37.7749", longitude: "-122.4194" } })
-        expect(await photoMeta("photo.jpg")).toEqual({ latitude: 37.7749, longitude: -122.4194 })
+        expect(await photoMeta("photo.jpg")).toEqual({ latitude: 37.7749, longitude: -122.4194, capturedAt: null })
 
         responses.HeadObjectCommand = () => ({ Metadata: { latitude: "0", longitude: "0" } })
-        expect(await photoMeta("photo.jpg")).toEqual({ latitude: 0, longitude: 0 })
+        expect(await photoMeta("photo.jpg")).toEqual({ latitude: 0, longitude: 0, capturedAt: null })
 
         responses.HeadObjectCommand = () => ({ Metadata: { latitude: "95", longitude: "0" } })
-        expect(await photoMeta("photo.jpg")).toEqual({ latitude: null, longitude: null })
+        expect(await photoMeta("photo.jpg")).toEqual({ latitude: null, longitude: null, capturedAt: null })
 
         responses.HeadObjectCommand = () => ({ Metadata: { latitude: "37.7749", longitude: "" } })
-        expect(await photoMeta("photo.jpg")).toEqual({ latitude: null, longitude: null })
+        expect(await photoMeta("photo.jpg")).toEqual({ latitude: null, longitude: null, capturedAt: null })
     })
 
     it("reads cached analysis directly from RustFS S3 photo metadata when analyzed=true", async () => {
@@ -96,12 +96,12 @@ describe("S3 storage helpers", () => {
     })
 
     it("uploads a photo with GPS metadata and its tags", async () => {
-        await putPhoto("session.jpg", Buffer.from("jpeg"), { latitude: 12.9748, longitude: 77.5905 })
+        await putPhoto("session.jpg", Buffer.from("jpeg"), { latitude: 12.9748, longitude: 77.5905, capturedAt: "2026-01-09T09:00:00" })
         expect(inputFor("PutObjectCommand")).toMatchObject({
             Bucket: "snaps",
             Key: "session.jpg",
             ContentType: "image/jpeg",
-            Metadata: { latitude: "12.9748", longitude: "77.5905", analyzed: "false" },
+            Metadata: { latitude: "12.9748", longitude: "77.5905", captured_at: "2026-01-09T09:00:00", analyzed: "false" },
         })
         expect(inputFor("PutObjectTaggingCommand")).toMatchObject({
             Bucket: "snaps",
@@ -111,7 +111,7 @@ describe("S3 storage helpers", () => {
     })
 
     it("stamps the photo copy with the analysis and tags the result", async () => {
-        responses.HeadObjectCommand = () => ({ Metadata: { latitude: "37.7749", longitude: "-122.4194" } })
+        responses.HeadObjectCommand = () => ({ Metadata: { latitude: "37.7749", longitude: "-122.4194", captured_at: "2026-01-09T09:00:00" } })
         await putCachedResult("session.jpg", { total_attendees: 40, raised_hands: 10, caption: "A keynote with raised hands." })
 
         expect(inputFor("PutObjectCommand")).toMatchObject({ Bucket: "analysis", Key: "session.jpg.json", ContentType: "application/json" })
@@ -126,6 +126,8 @@ describe("S3 storage helpers", () => {
                 analyzed: "true",
                 latitude: "37.7749",
                 longitude: "-122.4194",
+                // The stamp replaces the metadata map, so the camera clock is carried over.
+                captured_at: "2026-01-09T09:00:00",
                 total_attendees: "40",
                 raised_hands: "10",
                 percentage_with_hands_up: "25",
