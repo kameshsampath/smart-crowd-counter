@@ -76,26 +76,17 @@ Upload `data/session-01.jpg` through `data/session-04.jpg`. The uploader takes f
 
 **You should now see** four cards on the dashboard, and four pins on the map.
 
-That is the whole app working. You can stop here and use it. The rest of this page is about keeping a history of every model run, which is optional and only works when you run the app from this checkout rather than from Docker alone.
+That is the whole app working. You can stop here and use it. The rest of this page is about keeping a queryable history of every model run in Apache Iceberg, which is optional.
 
 ---
 
 ## Part two: keep a queryable history
 
-First, stop the app from part one, because the next half runs differently:
-
-```sh
-docker compose down
-```
-
-> [!IMPORTANT]
-> The history writer uses DuckDB through `uv`, and the web app's Docker image has no Python in it. So this half runs both services from your checkout instead of from containers. Setting `ICEBERG_ENABLED` while running under compose writes nothing at all, silently.
-
 ### Step A. Create the history table
 
+With RustFS running (from part one, or `mise run storage-up`), enable the warehouse bucket and create the table once:
+
 ```sh
-mise run storage-up          # object store on its own
-mise run storage-provision   # create the buckets and a scoped user
 mise run iceberg-enable      # let the catalog see the warehouse bucket
 mise run iceberg-init        # create the crowd.analyses table
 ```
@@ -108,7 +99,7 @@ mise run iceberg-state
 
 If the version is something else, the table was not created against this catalog.
 
-### Step B. Run both services from the checkout
+### Step B. Enable history and restart the stack
 
 Add this line to `.env`:
 
@@ -116,11 +107,10 @@ Add this line to `.env`:
 ICEBERG_ENABLED=true
 ```
 
-Then open two terminals, both in this folder:
+Then restart the compose stack so `web` picks up the new setting:
 
 ```sh
-mise run agent-dev           # terminal one
-mise run web-dev             # terminal two
+docker compose up -d
 ```
 
 **You should now see** the app at <http://localhost:3000> and a healthy agent:
@@ -130,7 +120,7 @@ curl -s localhost:8000/health
 ```
 
 > [!TIP]
-> `ICEBERG_ENABLED` is read once, when the web app starts. If you change it later, restart `mise run web-dev`. Nothing fails if it is off, which is why it is easy to misdiagnose later.
+> `ICEBERG_ENABLED` is read once, when the web app starts. If you change it later, restart with `docker compose up -d` (or run `mise run agent-dev` and `mise run web-dev` if you prefer developing directly from the checkout).
 
 ### Step C. Generate photos worth grouping
 

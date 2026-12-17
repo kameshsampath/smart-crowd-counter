@@ -22,7 +22,7 @@ jobs:
             context: .
             dockerfile: Dockerfile
           - service: agent
-            context: ./agent
+            context: .
             dockerfile: agent/Dockerfile
 
     steps:

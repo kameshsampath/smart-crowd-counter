@@ -65,7 +65,9 @@ services:
         echo "storage-init: buckets $$PHOTOS_BUCKET, $$RESULTS_BUCKET and $$ICEBERG_BUCKET ready"
 
   agent:
-    build: ./agent
+    build:
+      context: .
+      dockerfile: agent/Dockerfile
     # Tagged for Docker Hub so `docker compose push` works; override with
     # DOCKERHUB_USER / IMAGE_TAG (mise.toml sets both).
     image: ${DOCKERHUB_USER:-kameshsampath}/smart-crowd-counter-agent:${IMAGE_TAG:-latest}
@@ -107,6 +109,9 @@ services:
       S3_USE_TLS: "false"
       S3_PHOTOS_BUCKET: ${S3_PHOTOS_BUCKET:-snaps}
       S3_RESULTS_BUCKET: ${S3_RESULTS_BUCKET:-analysis}
+      S3_ICEBERG_BUCKET: ${S3_ICEBERG_BUCKET:-warehouse}
+      ICEBERG_ENABLED: ${ICEBERG_ENABLED:-false}
+      ICEBERG_CATALOG_URI: http://rustfs:9000/iceberg
       AGENT_URL: http://agent:8000
       AGENT_MODEL: ${AGENT_MODEL:-qwen/qwen2.5-vl-7b}
       RESET_SECRET: ${RESET_SECRET:-local-dev-reset-secret}
