@@ -1,14 +1,39 @@
 # Apache Ossie in this app
 
-[The semantic model](semantic-model.md) explains what the closed name list is for. This page is about the standard it is written to: what Apache Ossie gives this app, the exact document we ship, and what a question turns into.
+[The semantic model](semantic-model.md) explains what the closed name list is for. This page is about the standard it is written to: why the app uses a semantic model at all, what Apache Ossie gives us, the exact document we ship, and what a question turns into.
 
-## What it gives us
+## Why Apache Ossie
 
 Apache Ossie is a specification for exchanging semantic models — one document describing datasets, fields and metrics, readable by any tool that speaks it. It used to be called Open Semantic Interchange (OSI).
 
+The semantic model is not a language model. It contains no AI and never reaches for one. It is a static, reviewable file that says which names exist and what each one means; the vision model counts people, and the language model picks names. Three things stay apart on purpose, and the diagram below is the argument for the layout:
+
+```mermaid
+flowchart TD
+    Q["A question<br/>'which city had the busiest photo?'"]
+    Y["semantic/crowd.yaml<br/>names + meanings<br/>no AI, just a file"]
+    L["Language model<br/>picks names from the file<br/>writes no SQL"]
+    V["agent/vendor/ossie_to_sql<br/>refuses a name not in the file<br/>compiles one SELECT"]
+    D["DuckDB<br/>runs it read-only"]
+
+    Q --> L
+    Y -.->|"the only names allowed"| L
+    L -->|"metrics: max_attendees, dimensions: city"| V
+    Y -.->|"validated against"| V
+    V --> D
+    D --> R["Rows + the SQL, shown<br/>under every answer"]
+
+    style Y fill:#3F8AA0,color:#fff
+    style L fill:#C71A36,color:#fff
+```
+
+The dotted edges are the point: the file constrains the language model on the way in and the compiler on the way out. A model that can only copy names from a list cannot invent a join, and a compiler that re-checks every name cannot be talked into one. Delete the language model and the file still describes the data correctly; it just has nothing to answer with.
+
+## What it gives us
+
 Three things made it worth adopting here rather than inventing a shape:
 
-- **A schema we do not own.** `mise run check-ossie` validates our model against the spec's published JSON Schema. Before that, the file *claimed* to be Ossie-shaped and no key matched; a claim in a comment is not a check.
+- **A check written by the spec's own maintainers.** `mise run check-ossie` runs Apache Ossie's `validate.py` against our model: the published JSON Schema plus the spec's semantic rules, which a schema cannot express — a field and a metric sharing one namespace, a metric reaching past its dataset's declared fields. Both the schema and the validator are vendored copies, so the check is offline and pinned, and re-pinning them is ours to do. Before this the file *claimed* to be Ossie-shaped and no key matched; a claim in a comment is not a check.
 - **A declared type per metric.** The spec makes a metric say whether it is `Integer` or `Float`, and the panel formats from that: a `Float` column shows two decimals (34.00, 16.50) and an `Integer` column stays whole. The compiler carries the declared type alongside each column, so a metric renamed `mean_attendees` keeps its formatting.
 - **Portability of meaning.** Another Ossie consumer can read `semantic/crowd.yaml` and know that `average_attendees` means the mean of a column, without reading this app's compiler.
 
@@ -129,10 +154,10 @@ No SQL is produced, and none is run. The model was given only the names in the f
 |---|---|
 | The model | [`semantic/crowd.yaml`](../semantic/crowd.yaml) |
 | The vendored schema and its provenance | [`semantic/schema/`](../semantic/schema/README.md) |
-| Conformance check (`mise run check-ossie`) | [`scripts/harness/check_ossie.py`](../scripts/harness/check_ossie.py) |
-| Loader, into typed shapes | [`lib/semantic.ts`](../lib/semantic.ts) |
-| Name validation and SQL compilation | [`lib/query.ts`](../lib/query.ts) |
-| The model's prompt, built from the file | [`lib/chat.ts`](../lib/chat.ts) |
+| Conformance check (`mise run check-ossie`) | [`scripts/harness/ossie_validate.py`](../scripts/harness/ossie_validate.py), with the YAML loader it imports in `scripts/python/src/ossie/` |
+| Loader, into typed shapes (vendored SDK) | [`agent/vendor/ossie/`](../agent/vendor/README.md) |
+| Name validation and SQL compilation (vendored) | [`agent/vendor/ossie_to_sql/`](../agent/vendor/README.md) |
+| The model's prompt, built from the file | [`agent/vendor/ossie_to_sql/resolver.py`](../agent/vendor/ossie_to_sql/resolver.py) |
 
 > [!NOTE]
-> Moving to a newer Ossie release means replacing `semantic/schema/ossie-schema.json`, updating `OSSIE_VERSION` in `lib/semantic.ts`, and expecting `check-ossie` to fail until the model matches. The schema pins the version as a `const`, so a model declaring an older one is rejected outright.
+> Upgrading to a newer Ossie release is a deliberate act, not a pull: the schema, the validator, the SDK and the compiler are all vendored copies, pinned in `agent/vendor/README.md` and `semantic/schema/README.md`. See [`semantic/schema/README.md`](../semantic/schema/README.md) for the files and the re-pin commands.

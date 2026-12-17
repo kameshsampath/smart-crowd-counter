@@ -1,51 +1,36 @@
-import { beforeAll, describe, expect, it, vi } from "vitest"
-
-vi.mock("server-only", () => ({}))
+import { readFileSync } from "node:fs"
+import path from "node:path"
+import { describe, expect, it } from "vitest"
 
 import { SUGGESTIONS } from "@/lib/suggestions"
-import { MAX_DIMENSIONS, validateQuery } from "@/lib/query"
-import { loadModel } from "@/lib/semantic"
 
 /**
- * The panel offers starting questions, so each one has to be answerable by the semantic
- * model as it stands. The list is documentation as much as convenience: a suggestion the
- * validator refuses is a bug report about the model, and the user sees it as the app
- * failing rather than the question being out of scope.
+ * The panel offers starting questions, and the semantic layer that has to answer them
+ * lives in `agent/` now. So the resolution check moved with it: `agent/tests/
+ * test_suggestions.py` resolves each suggestion against `semantic/crowd.yaml`, and a
+ * suggestion the model refuses fails there.
  *
- * The resolution is what a model would return, not what the model does return: this
- * suite cannot call it. What it checks is that each suggestion maps onto names the model
- * declares and stays inside the limits, which is the half a test can own.
+ * What stays here is the half that is this app's own responsibility: the two lists are
+ * the same list. A question added to the panel and not to the agent's suite would be
+ * offered without ever being checked, which is the failure this test exists to catch.
  */
 
-const PLAN: { question: string; query: Record<string, unknown> }[] = [
-    { question: "How many photos per city?", query: { metrics: ["photos"], dimensions: ["city"] } },
-    { question: "Average attendees per day of capture", query: { metrics: ["average_attendees"], dimensions: ["captured_at"], bucket: "day", bucketOn: "captured_at" } },
-    { question: "Which city had the busiest single photo?", query: { metrics: ["max_attendees"], dimensions: ["city"], orderBy: { metric: "max_attendees", direction: "desc" } } },
-    { question: "Which prompt version has the worst hands-up rate?", query: { metrics: ["average_percentage"], dimensions: ["prompt_version"], orderBy: { metric: "average_percentage", direction: "asc" } } },
-    { question: "Average latency by model", query: { metrics: ["average_latency_ms"], dimensions: ["model"] } },
-    { question: "How many photos in total?", query: { metrics: ["photos"] } },
-    { question: "Total attendees by city", query: { metrics: ["total_attendees"], dimensions: ["city"] } },
-    { question: "Average attendees by prompt version", query: { metrics: ["average_attendees"], dimensions: ["prompt_version"] } },
-]
-
-let model: Awaited<ReturnType<typeof loadModel>>
-
-beforeAll(async () => {
-    model = await loadModel()
-})
+const PLAN_FILE = path.join(process.cwd(), "agent", "tests", "test_suggestions.py")
 
 describe("the starting questions the panel offers", () => {
-    it("has a resolution plan for every suggestion, so none is offered untested", () => {
-        expect(PLAN.map(entry => entry.question).sort()).toEqual([...SUGGESTIONS].sort())
+    it("are exactly the ones the agent's suite resolves", () => {
+        const plan = readFileSync(PLAN_FILE, "utf8")
+        const missing = SUGGESTIONS.filter(question => !plan.includes(`"${question}"`))
+        expect(missing).toEqual([])
     })
 
-    it("resolves every suggestion inside the model and its limits", () => {
-        for (const { question, query } of PLAN) {
-            const validated = validateQuery(model, query)
-            expect(validated.metrics.length).toBeGreaterThan(0)
-            expect(validated.dimensions.length).toBeLessThanOrEqual(MAX_DIMENSIONS)
-            // A bucketed time dimension has to be grouped by, or the SQL has no day column.
-            if (validated.bucketOn) expect(validated.dimensions).toContain(validated.bucketOn)
+    it("are non-empty and distinct, whether phrased as a question or an instruction", () => {
+        // Four of the eight are instructions ("Average latency by model") rather than
+        // questions, which is a normal shape for a suggestion chip, so the check is on
+        // substance and uniqueness rather than punctuation.
+        for (const question of SUGGESTIONS) {
+            expect(question.trim().length).toBeGreaterThan(2)
         }
+        expect(new Set(SUGGESTIONS).size).toBe(SUGGESTIONS.length)
     })
 })

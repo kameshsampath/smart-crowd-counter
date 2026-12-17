@@ -11,7 +11,7 @@ Ask it things like "how many photos per city", "average attendees per day of cap
 
 ## How it works, and what it is not
 
-- **The model resolves, it does not write SQL.** The local model picks metric and dimension names out of that file and fills a small JSON object. `lib/query.ts` validates every field against the file, compiles one statement by hand, and refuses anything else. A name the file does not declare is a refusal a person can read, not a query nobody reviewed.
+- **The model resolves, it does not write SQL.** The local model picks metric and dimension names out of that file and fills a small JSON object. The agent validates every field against the file, compiles one statement by hand, and refuses anything else. A name the file does not declare is a refusal a person can read, not a query nobody reviewed.
 - **Two attempts, then it gives up.** A local 7B model misreads a question fairly often, so a bad answer gets one more turn with the validator's message as its correction. Refusals from the model come back as they are: "the history does not record revenue" is a better answer than a guess.
 - **Every statement is read-only and row-limited.** Compiled queries always end in `LIMIT`, and both the app and `scripts/iceberg/sql.py` refuse a statement that is not a single `SELECT`. The SQL sits under the answer so you can check it.
 - **Nulls are rows.** A photo with no date has no day, so a per-day answer shows a `—` group rather than dropping those rows.

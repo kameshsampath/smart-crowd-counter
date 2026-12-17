@@ -54,6 +54,9 @@ If a line says FAIL, it also tells you the command that fixes it.
 
 ### Step C. Start the app
 
+> [!TIP]
+> Prebuilt multi-arch images are published on Docker Hub. To skip the local build, run `docker compose pull && docker compose up` instead of `./scripts/dev.sh`.
+
 ```sh
 chmod +x scripts/dev.sh
 ./scripts/dev.sh

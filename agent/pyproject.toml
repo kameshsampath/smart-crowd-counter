@@ -14,7 +14,15 @@ dependencies = [
     "pydantic>=2.9.0",
     "boto3>=1.43.0",
     "pillow>=11.0.0",
+    # The vendored semantic layer in `vendor/`. `sqlglot` parses a compiled statement
+    # to prove it is one read before it leaves this service, and `pyyaml` reads the
+    # model document; the `ossie` models themselves are vendored, not declared.
+    "sqlglot>=30.29.0",
+    "pyyaml>=6.0.3",
 ]
+
+[dependency-groups]
+dev = ["pytest>=8.3.0"]
 [project.scripts]
 smart-crowd-counter-agent = "smart_crowd_counter:main"
 

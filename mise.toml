@@ -4,6 +4,7 @@ python = "3.12"
 uv = "latest"
 awscli = "latest"
 shellcheck = "latest"
+svu = "latest"
 # The Apache Iceberg writer and reader. See DUCKDB_VERSION below for why it is pinned.
 duckdb = "1.5.5"
 
@@ -114,8 +115,16 @@ description = "TypeScript typecheck (no emit)"
 run = 'npx tsc --noEmit'
 
 [tasks.test]
+description = "Run the vitest suite and the agent's pytest suite"
+depends = ["test-web", "test-agent"]
+
+[tasks.test-web]
 description = "Run the vitest suite"
 run = 'npm test'
+
+[tasks.test-agent]
+description = "Run the agent's pytest suite: the semantic layer, the compiler and /query"
+run = 'cd agent && uv sync --quiet && uv run --quiet pytest tests -q'
 
 # ---------------------------------------------------------------------------
 # Storage
@@ -350,6 +359,27 @@ for service in web agent; do
   docker push "$image:latest"
   echo "pushed $image:latest (same digest as $IMAGE_TAG)"
 done
+'''
+
+[tasks.tag]
+description = "Tag the next semantic version with svu (BUMP=next|patch|minor|major, PUSH=1 to push)"
+run = '''
+set -eo pipefail
+bump="${BUMP:-next}"
+next="$(svu "$bump")"
+current="$(svu current 2>/dev/null || echo "none")"
+if [ "$next" = "$current" ]; then
+  echo "already at $current; nothing to tag" >&2
+  exit 1
+fi
+git tag -a "$next" -m "Release $next"
+echo "tagged $next (previous: $current)"
+if [ "${PUSH:-0}" = "1" ]; then
+  git push origin "$next"
+  echo "pushed $next"
+else
+  echo "run 'git push origin $next' (or PUSH=1 mise run tag) to trigger the release workflow"
+fi
 '''
 
 [tasks.env-check]

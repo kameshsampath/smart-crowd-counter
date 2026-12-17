@@ -2,7 +2,7 @@
 
 [Ask the history](ask-the-history.md) turns a question into one SQL statement. This page is about the file that makes that safe: [`semantic/crowd.yaml`](../semantic/crowd.yaml).
 
-The short version: the file is a closed list of names, and a question can only be answered with those names. A local language model does not write SQL. It fills in a small JSON object with names copied from this file, and `lib/query.ts` compiles that object into a statement by hand.
+The short version: the file is a closed list of names, and a question can only be answered with those names. A local language model does not write SQL. It fills in a small JSON object with names copied from this file, and the agent's vendored compiler turns that object into a statement by hand.
 
 ## Why a file rather than prompting for SQL
 
@@ -14,7 +14,7 @@ The same property makes the answer auditable. Every answer in the panel shows it
 
 ## What the file declares
 
-Three kinds of entry, using the Apache Ossie core specification's own keys (0.3.0.dev0). The file is read by this app's small loader rather than Ossie tooling, but the shape is the spec's, and `mise run check-ossie` validates it against the vendored schema.
+Three kinds of entry, using the Apache Ossie core specification's own keys (0.3.0.dev0). The file is read by this app's small loader rather than Ossie tooling, but the shape is the spec's, and `mise run check-ossie` runs the spec's own validator against the vendored schema.
 
 | Entry | Ossie key | What it is | Example |
 |---|---|---|---|
@@ -41,7 +41,7 @@ Ossie writes a source column as `source.column`, so a metric reads `source.atten
 
 ## What a question may contain
 
-The limits are in `lib/query.ts` and are enforced twice: once when the model's JSON is validated, and again when the statement is compiled.
+The limits are in `agent/vendor/ossie_to_sql/intent.py` and are enforced twice: once when the model's JSON is validated, and again when the statement is compiled.
 
 | Limit | Value |
 |---|---|

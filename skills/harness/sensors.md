@@ -5,7 +5,7 @@ Every check is deterministic and local. `mise run verify` runs all of them; none
 | Sensor | Proves | Cannot prove |
 |---|---|---|
 | `check-s3-only` | No vendor-specific storage name (server, CLI, license or SDK) in any tracked file outside `skills/` and `scripts/harness/`, lockfiles included | That storage works, and that the clients stay S3-generic |
-| `check-ossie` | `semantic/crowd.yaml` conforms to the vendored Apache Ossie schema (`semantic/schema/ossie-schema.json`, spec 0.3.0.dev0), so a key that is not the spec's fails the build | That this app's query runner is portable: Ossie leaves expression evaluation to the implementation |
+| `check-ossie` | `semantic/crowd.yaml` passes Apache Ossie's own validator against the vendored schema (`semantic/schema/ossie-schema.json`, spec 0.3.0.dev0): schema plus the spec's semantic rules, so a key the spec does not define, a field and metric sharing a name, or a metric reaching past its declared fields all fail the build | That this app's query runner is portable: Ossie leaves expression evaluation to the implementation. Nor that a `source.column` a metric names exists — the document does not declare source measures, so only the form is checked |
 | `check-doc-size` | Every tracked markdown file is classified in `budget()` and inside its line budget: 150 for `SKILL.md`, 300 for other skill files, 120 for `AGENTS.md`, 340 for `README.md`, 320 for `docs/`, 160 for a component README, 120 for a prompt file | That a file is well written, or that the budget is the right one |
 | `shellcheck` | Launcher scripts have no common shell defects | That provisioning succeeds against a live server |
 | `typecheck` | TypeScript compiles across app, lib and tests | Runtime behaviour or S3 request shapes |

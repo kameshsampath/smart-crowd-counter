@@ -16,6 +16,7 @@ budget() {
     docs/*)                      echo 320 "long-form rationale; one subject per page" ;;
     data/README.md|agent/README.md) echo 160 "a component's own note, not a manual" ;;
     semantic/schema/README.md)   echo 80 "provenance note beside a vendored file" ;;
+    agent/vendor/README.md)      echo 80 "provenance note beside a vendored file" ;;
     agent/prompts/*)             echo 120 "sent as bytes to the model; every line is tokens" ;;
     *)                           echo "" "" ;;
   esac

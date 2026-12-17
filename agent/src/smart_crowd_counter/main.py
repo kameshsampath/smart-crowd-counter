@@ -23,6 +23,7 @@ import json
 import logging
 import os
 import re
+import sys
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -34,6 +35,24 @@ from fastapi.responses import JSONResponse
 from google.genai import types
 from PIL import Image, ImageOps
 from pydantic import BaseModel
+
+# The semantic layer is vendored source, not an installed package: see
+# `vendor/README.md` for both pins. Imported before anything else uses it, so a
+# missing tree fails at startup rather than on the first question.
+VENDOR_DIR = Path(__file__).resolve().parents[2] / "vendor"
+if str(VENDOR_DIR) not in sys.path:
+    sys.path.insert(0, str(VENDOR_DIR))
+
+from ossie_to_sql import (  # noqa: E402
+    MAX_TURNS,
+    QueryRefused,
+    assert_read_only,
+    build_prompt,
+    compile_query,
+    load_model,
+    validate_intent,
+)
+from ossie_to_sql.resolver import Resolution  # noqa: E402
 
 from google.adk.agents import LlmAgent
 from google.adk.models.lite_llm import LiteLlm
@@ -406,3 +425,117 @@ async def resolve(request: ResolveRequest):
     if not parsed:
         return JSONResponse({"error": "the model did not answer with JSON"}, status_code=502)
     return {"query": parsed}
+
+
+class QueryRequest(BaseModel):
+    question: str
+    model_path: str | None = None
+
+
+class LiteLlmResolver:
+    """The vendored resolver's `Resolver` protocol over the model already loaded here.
+
+    One `litellm` call per turn at temperature 0, against the same runtime the vision
+    step uses, so asking a question needs no second model resident. The vendored `ask()`
+    owns the two-turn loop and the correction it builds from the validator's own
+    message; this class only carries the question there and the answer back.
+    """
+
+    def __init__(self, kwargs: dict) -> None:
+        self.kwargs = kwargs
+
+    def resolve(self, system_prompt: str, question: str) -> Resolution:
+        response = litellm.completion(
+            messages=[
+                {"role": "system", "content": system_prompt},
+                {"role": "user", "content": question},
+            ],
+            temperature=0,
+            **self.kwargs,
+        )
+        text = response.choices[0].message.content or ""
+        parsed = parse_analysis(text)
+        if not parsed:
+            raise ValueError("the model did not answer with JSON")
+        if "refuse" in parsed and len(parsed) == 1:
+            return Resolution(refuse=str(parsed["refuse"]))
+        return Resolution(query=parsed)
+
+
+def semantic_model_path() -> Path:
+    """Where the model lives: SEMANTIC_MODEL, or the repository copy."""
+    override = os.environ.get("SEMANTIC_MODEL", "").strip()
+    if override:
+        return Path(override)
+    return Path(__file__).resolve().parents[3] / "semantic" / "crowd.yaml"
+
+
+@app.post("/query")
+def query(request: QueryRequest):
+    """Turn a question into one reviewed `SELECT` over the semantic model.
+
+    The model's only job is resolution: pick names out of `semantic/crowd.yaml`. The
+    vendored compiler then validates every name against that file, compiles one
+    statement, and `assert_read_only` proves it is a single read before it is returned
+    with the file's declared types.
+
+    The statement is returned, not executed: the runner that understands an attached
+    Iceberg catalog lives in the app (`scripts/iceberg/sql.py`, through `uv`), and
+    nothing about a semantic-layer query belongs to this service. A model that never
+    sees a table name cannot invent a join, and a compiler that re-checks every name
+    cannot be talked into one.
+    """
+    question = request.question.strip()
+    if not 3 <= len(question) <= 500:
+        return JSONResponse({"error": "Ask a question of 3 to 500 characters."}, status_code=400)
+
+    try:
+        model = load_model(request.model_path or semantic_model_path())
+    except (OSError, ValueError) as exc:
+        logger.error("semantic model unreadable: %s", exc)
+        return JSONResponse({"error": f"the semantic model could not be read: {exc}"}, status_code=500)
+
+    resolver = LiteLlmResolver(resolve_model(LLM_PROVIDER, AGENT_MODEL))
+    prompt = build_prompt(model)
+    feedback = ""
+    last_sql: str | None = None
+    # The same loop the app used to run: at most MAX_TURNS attempts, the second carrying
+    # the validator's own message, which names the allowed values. `ask()` upstream
+    # cannot be used unchanged because it insists on a runner, and this side has none.
+    for turn in range(1, MAX_TURNS + 1):
+        attempt = f"{prompt}\n\nCORRECTION: {feedback}" if feedback else prompt
+        try:
+            resolution = resolver.resolve(attempt, question)
+        except Exception as exc:  # noqa: BLE001
+            logger.error("resolve failed: %s", exc)
+            return JSONResponse({"error": "the model could not answer"}, status_code=502)
+
+        if resolution.refuse:
+            return {"question": question, "refuse": resolution.refuse}
+
+        try:
+            structured = validate_intent(model, resolution.query)
+            compiled = compile_query(model, structured)
+            # The guard before the statement leaves this process: the app trusts that
+            # whatever arrives here is one limited read, and this is what makes that true.
+            assert_read_only(compiled.sql)
+        except QueryRefused as exc:
+            last_sql = getattr(locals().get("compiled"), "sql", last_sql)
+            feedback = str(exc)
+            if turn == MAX_TURNS:
+                return {
+                    "question": question,
+                    "refuse": f"I could not turn that into a query over this data. {feedback}",
+                }
+            continue
+
+        return {
+            "question": question,
+            "sql": compiled.sql,
+            "columns": list(compiled.columns),
+            "datatypes": list(compiled.datatypes),
+            "intent": structured.model_dump(exclude_none=True, exclude_defaults=True),
+            "turns": turn,
+        }
+
+    return {"question": question, "refuse": "I could not turn that into a query over this data."}
